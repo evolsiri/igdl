@@ -189,7 +189,7 @@ export async function postOnClicked(target: HTMLAnchorElement, saveAs = false): 
               : undefined,
           type: "post",
           // Reels also surface as feed posts and in post dialogs.
-          vp9: resolveReelVp9(res),
+          vp9: await resolveReelVp9(res),
         },
         saveAs,
       );

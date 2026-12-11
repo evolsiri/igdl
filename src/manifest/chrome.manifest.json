@@ -6,12 +6,18 @@
   "permissions": [
     "storage",
     "unlimitedStorage",
+    "declarativeNetRequestWithHostAccess",
     "downloads"
   ],
   "host_permissions": [
     "https://www.instagram.com/*",
     "https://www.threads.com/*"
   ],
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "vp9", "enabled": true, "path": "vp9-request-rules.json" }
+    ]
+  },
   "background": {
     "service_worker": "background.js",
     "type": "module"

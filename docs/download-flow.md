@@ -129,7 +129,7 @@ Consequences:
 
 With **Download reels in VP9** on (`settings.preferVp9Reels`, off by default), a reel downloads as Instagram's VP9 encoding instead of the standard video. The standard video is `video_versions[0]` — a single progressive H.264 file with video and audio together. The VP9 encoding exists only inside the item's DASH manifest (`video_dash_manifest`), as a video-only stream next to a separate audio stream. Saving it therefore takes three extra steps:
 
-1. **Pick** (content script). `resolveReelVp9(item)` returns a `DashRendition` — `{ videoUrl, audioUrl? }` — or nothing. It returns a rendition only when all of these hold:
+1. **Pick** (content script). `await resolveReelVp9(item)` returns a `DashRendition` when all of these conditions are true:
    - the setting is on;
    - the item is a reel: `product_type` is `"clips"`, or the field is absent and the page is a reel page (`isReelRoute`: `/reel/:id`, `/reels/:id`, `/:user/reel/:id`). Any other product type — a carousel item, a classic feed video — is not a reel wherever it is shown, and stories and highlights never reach this code;
    - the manifest lists a VP9 stream, as a whole file on Instagram's CDN, that is not smaller than the standard video;
@@ -151,7 +151,7 @@ Consequences:
 - **One reel, one preparation.** `downloadViaFlow` ignores a second click on a reel whose VP9 download is still in flight and says `VP9 download already in progress`, instead of fetching and remuxing the same streams twice. It knows the reel by the path of its VP9 stream, not the whole URL: the query string holds the CDN signature, which can differ between two responses.
 - **One build at a time.** A build holds both streams, the output and (on Chrome) its base64 copy in memory at once. Different reels, or the same reel from two tabs, can still be requested together, so the background queues builds: a second request waits, under its loading toast, until the first has its file.
 - **The file reaches `chrome.downloads.download` differently per browser.** Chrome's service worker has no `URL.createObjectURL`, so the file is passed as a base64 `data:` URL. Firefox rejects `data:` URLs in `downloads.download`, but its background page can mint a `blob:` URL, which is revoked once the download settles. See the URL contract in [`services/download.md`](./services/download.md).
-- **One extra lookup on the reels feed.** The reel data the feed handler finds on the page doesn't always include the manifest; when it is missing, `reels.ts` asks the info API for it, under the loading toast `Checking for a VP9 version…`. The lookup names the reel by its own shortcode — never by the page URL, which the feed rewrites as the user scrolls — and is given four seconds before the download goes ahead in standard quality. It is only made while the setting is on. A lookup that times out is indistinguishable, to the user, from a reel with no VP9 version: the standard video downloads with the usual toast, and a second click usually finds the answer cached.
+- **Desktop manifest request.** If the reel data has no usable VP9 stream, IGDL requests the reel's media info from `www.instagram.com` and shows `Checking for a VP9 version…`. The extension rule sets the desktop User-Agent for this request. IGDL uses the shortcode of the selected reel and checks the shortcode in the response. If the request fails or takes more than four seconds, IGDL downloads the standard video.
 
 ## Cancellation
 

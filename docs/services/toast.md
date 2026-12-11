@@ -40,7 +40,7 @@ None.
 - `src/content/flow/download.tsx:downloadAll` — fires `success`, `failure`, or `info` based on the per-resource aggregate (all-canceled vs partial vs success vs failure, plus the VP9 success and VP9 fallback variants).
 - `src/content/flow/download.tsx:queueResource` — shows `loading` while the background prepares a VP9 file.
 - `src/content/downloadBridge.ts:downloadViaFlow` — `info` for a repeated click on a reel whose VP9 download is in flight, and `failure` / `info` on the right-click Save As path.
-- `src/content/downloadBridge.ts:reportVp9Lookup` — `loading` while `src/content/handlers/reels.ts` looks a reel's manifest up before a VP9 download.
+- `src/content/downloadBridge.ts:reportVp9Lookup` — shows the loading message while `src/content/extractors/dash.ts` requests the desktop manifest.
 
 ## Invariants
 

@@ -1,7 +1,11 @@
 import type { DashRendition } from "../../types/instagram";
 import { isInstagramCdnUrl } from "../../utils/instagram-cdn";
+import { reportVp9Lookup } from "../downloadBridge";
 import { isReelRoute } from "../selectors";
+import { getDesktopMediaInfo } from "./fn";
 import { storageCache } from "./storage";
+
+const VP9_LOOKUP_TIMEOUT_MS = 4000;
 
 /**
  * Instagram lists every encoding of a video in a DASH manifest — the
@@ -98,17 +102,15 @@ export function pickVp9Rendition(manifest: unknown, options: PickOptions = {}): 
 }
 
 /**
- * Returns the VP9 rendition a download should use for `item` — an Instagram
- * media object from the info API or the reels-feed JSON. `undefined` means
- * "download the standard video": the user hasn't turned on
- * `preferVp9Reels`, the item isn't a reel, or its manifest offers no VP9
- * stream at least as large as the standard video (see `pickVp9Rendition`).
+ * Get a VP9 rendition for a reel when the VP9 setting is on.
+ * If the reel data has no usable VP9 stream, get its desktop manifest.
+ * Pass `clickedCode` if the page can change reels during the download.
  *
  * @example
  * const res = await getUrlFromInfoApi(articleNode);
- * await downloadViaFlow({ url: res.url, type: "reel", vp9: resolveReelVp9(res) });
+ * await downloadViaFlow({ url: res.url, type: "reel", vp9: await resolveReelVp9(res) });
  */
-export function resolveReelVp9(item: unknown): DashRendition | undefined {
+export async function resolveReelVp9(item: unknown, clickedCode?: string): Promise<DashRendition | undefined> {
   if (!storageCache.canonical.preferVp9Reels) return undefined;
   if (typeof item !== "object" || item === null) return undefined;
   const media = item as {
@@ -116,6 +118,7 @@ export function resolveReelVp9(item: unknown): DashRendition | undefined {
     video_dash_manifest?: unknown;
     video_versions?: unknown;
     has_audio?: unknown;
+    code?: unknown;
   };
   // "clips" is Instagram's product type for reels; it also marks the reels that
   // show up in the home feed and in post dialogs. A payload that omits the
@@ -123,16 +126,39 @@ export function resolveReelVp9(item: unknown): DashRendition | undefined {
   // classic feed video — is not one, wherever it is shown.
   const isReel =
     media.product_type === "clips" ||
-    (media.product_type == null && isReelRoute(window.location.pathname));
+    (media.product_type == null && (clickedCode !== undefined || isReelRoute(window.location.pathname)));
   if (!isReel) return undefined;
+  const code = typeof media.code === "string" ? media.code : clickedCode;
+  if (clickedCode && code !== clickedCode) return undefined;
+
+  const minResolution = standardResolution(media.video_versions);
   try {
     const rendition = pickVp9Rendition(media.video_dash_manifest, {
-      minResolution: standardResolution(media.video_versions),
+      minResolution,
       allowSilent: media.has_audio === false,
     });
-    return rendition ?? undefined;
+    if (rendition) return rendition;
+    if (!code || !Array.isArray(media.video_versions) || !media.video_versions.length) return undefined;
+
+    const dismiss = reportVp9Lookup();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), VP9_LOOKUP_TIMEOUT_MS);
+    try {
+      const desktop = await getDesktopMediaInfo(code, controller.signal);
+      if (!desktop) return undefined;
+      if (desktop.code !== code) {
+        console.warn("[igdl] VP9 lookup answered with another post; using the standard video");
+        return undefined;
+      }
+      return pickVp9Rendition(desktop.video_dash_manifest, {
+        minResolution: minResolution || standardResolution(desktop.video_versions),
+        allowSilent: (media.has_audio ?? desktop.has_audio) === false,
+      }) ?? undefined;
+    } finally {
+      clearTimeout(timer);
+      dismiss();
+    }
   } catch (err) {
-    // VP9 is an extra. A manifest that trips the picker must not cost the download.
     console.warn("[igdl] could not read the DASH manifest; using the standard video", err);
     return undefined;
   }
