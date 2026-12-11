@@ -2,7 +2,7 @@ import dayjs from "dayjs";
 import { downloadViaFlow, reportFailure } from "../downloadBridge";
 import { resolveReelVp9 } from "../extractors/dash";
 import { getMediaName } from "../extractors/filename";
-import { checkType, getUrlFromInfoApi, openInNewTab } from "../extractors/fn";
+import { checkType, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
 import { storageCache } from "../extractors/storage";
 
 async function fetchVideoURL(
@@ -130,7 +130,7 @@ export async function postDetailOnClicked(target: HTMLAnchorElement, saveAs = fa
     }
 
     const data = await getUrl(containerNode);
-    if (!data?.url) throw new Error("post detail cannot get url");
+    if (!data?.url) return reportFailure(POST_MEDIA_UNAVAILABLE);
     const { url, res, mediaIndex } = data;
 
     if (target.className.includes("download-btn") || saveAs) {

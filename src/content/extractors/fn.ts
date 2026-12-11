@@ -26,7 +26,10 @@ export async function openInNewTab(url: string): Promise<void> {
 }
 
 const mediaInfoCache: Map<string, Record<string, unknown>> = new Map();
-const mediaIdCache: Map<string, string> = new Map();
+export const POST_MEDIA_UNAVAILABLE =
+  "Couldn’t find the media for this post. Check that you can view it while logged in to Instagram, then try again.";
+
+const MEDIA_INFO_BASE = "https://www.instagram.com/api/v1/media";
 
 export function findAppId(): string | null {
   const appIdPattern = /"(?:X-IG-App-ID|APP_ID)":"([\d]+)"/;
@@ -40,23 +43,15 @@ export function findAppId(): string | null {
 
 export function findPostId(articleNode: HTMLElement | null): string | null {
   const pathname = window.location.pathname;
-  if (pathname.startsWith("/reels/")) return pathname.split("/")[2];
-  if (pathname.startsWith("/stories/")) return pathname.split("/")[3];
-  if (pathname.startsWith("/reel/")) return pathname.split("/")[2];
-  // /:user/reel/:id — the reel's own links on that page are /reel/ links, so
-  // the /p/ anchor scan below finds nothing, or another post's link.
-  const namedReel = pathname.match(/^\/[^/]+\/reel\/([^/]+)/);
-  if (namedReel) return namedReel[1];
+  if (pathname.startsWith("/stories/")) return pathname.split("/")[3] || null;
+  const permalink = /^\/(?:[^/]+\/)?(?:p|reels?)\/([\w-]+)\/?$/;
+  const pageCode = pathname.match(permalink)?.[1];
+  if (pageCode) return pageCode;
 
-  if (!articleNode) return null;
-  const postIdPattern = /\/p\/([^/]+)\//;
-  const aNodes = articleNode.querySelectorAll("a");
-  for (let i = 0; i < aNodes.length; ++i) {
-    const link = aNodes[i].getAttribute("href");
-    if (link) {
-      const match = link.match(postIdPattern);
-      if (match) return match[1];
-    }
+  for (const anchor of articleNode?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []) {
+    if (anchor.origin !== window.location.origin) continue;
+    const code = anchor.pathname.match(permalink)?.[1];
+    if (code) return code;
   }
   return null;
 }
@@ -67,38 +62,31 @@ export function findPostId(articleNode: HTMLElement | null): string | null {
  * says the caller named the post itself, in which case the page is not
  * consulted: it may have moved on to something else since the click.
  */
-export async function findMediaId(postId: string, isKnownPost = false): Promise<string | null> {
-  const mediaIdPattern = /instagram:\/\/media\?id=(\d+)|["' ]media_id["' ]:["' ](\d+)["' ]/;
+export function findMediaId(postId: string, isKnownPost = false): string | null {
   if (!isKnownPost) {
-    const match = window.location.href.match(/www\.instagram\.com\/stories\/[^/]+\/(\d+)/);
-    if (match) return match[1];
+    const storyId = window.location.pathname.match(/^\/stories\/[^/]+\/(\d+)\/?$/)?.[1];
+    if (storyId) return storyId;
   }
-  // The id becomes a path segment of a same-origin request, and it can come
-  // from page data. Shortcodes and story ids are plain word characters.
-  if (!/^[\w-]+$/.test(postId)) return null;
-  if (!mediaIdCache.has(postId)) {
-    const postUrl = `https://www.instagram.com/p/${postId}/`;
-    const resp = await fetch(postUrl);
-    const text = await resp.text();
-    const idMatch = text.match(mediaIdPattern);
-    if (!idMatch) return null;
-    let mediaId: string | null = null;
-    for (let i = 0; i < idMatch.length; ++i) {
-      if (idMatch[i]) mediaId = idMatch[i];
-    }
-    if (!mediaId) return null;
-    mediaIdCache.set(postId, mediaId);
+  return shortcodeToMediaId(postId);
+}
+
+function shortcodeToMediaId(shortcode: string): string | null {
+  if (!/^[A-Za-z0-9_-]{1,11}$/.test(shortcode)) return null;
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let mediaId = 0n;
+  for (const char of shortcode) {
+    mediaId = mediaId * 64n + BigInt(alphabet.indexOf(char));
   }
-  return mediaIdCache.get(postId) ?? null;
+  return mediaId.toString();
 }
 
 export function getImgOrVideoUrl(item: Record<string, unknown>): string | null {
-  if ("video_versions" in item) {
+  if (Array.isArray(item.video_versions) && item.video_versions.length > 0) {
     const versions = item.video_versions as Array<{ url: string }>;
     return versions[0]?.url ?? null;
   }
   const image = item.image_versions2 as { candidates: Array<{ url: string }> } | undefined;
-  return image?.candidates[0]?.url ?? null;
+  return image?.candidates?.[0]?.url ?? null;
 }
 
 /**
@@ -113,38 +101,16 @@ export async function getDataFromAPI(
   knownPostId?: string,
 ): Promise<Record<string, unknown> | null> {
   try {
-    const appId = findAppId();
-    if (!appId) {
-      console.warn("[igdl] cannot find X-IG-App-ID");
-      return null;
-    }
     const postId = knownPostId ?? findPostId(articleNode);
     if (!postId) return null;
-    const mediaId = await findMediaId(postId, knownPostId !== undefined);
+    const mediaId = findMediaId(postId, knownPostId !== undefined);
     if (!mediaId) return null;
 
-    if (!mediaInfoCache.has(mediaId)) {
-      const url = `https://i.instagram.com/api/v1/media/${mediaId}/info/`;
-      const resp = await fetch(url, {
-        method: "GET",
-        headers: {
-          Accept: "*/*",
-          "X-IG-App-ID": appId,
-        },
-        credentials: "include",
-        mode: "cors",
-        referrerPolicy: "no-referrer",
-      });
-      if (resp.status !== 200) {
-        console.warn(`[igdl] info API failed: ${resp.status}`);
-        return null;
-      }
-      const respJson = (await resp.json()) as Record<string, unknown>;
-      mediaInfoCache.set(mediaId, respJson);
-    }
-    const infoJson = mediaInfoCache.get(mediaId);
-    const items = (infoJson?.items as Array<Record<string, unknown>>) ?? [];
-    return items[0] ?? null;
+    const cached = mediaInfoCache.get(mediaId);
+    if (cached) return cached;
+    const item = await fetchMediaInfo(`${MEDIA_INFO_BASE}/${mediaId}/info/`);
+    if (item) mediaInfoCache.set(mediaId, item);
+    return item;
   } catch (err) {
     console.warn("[igdl] getDataFromAPI error", err);
     return null;
@@ -156,15 +122,13 @@ export async function getDesktopMediaInfo(
   shortcode: string,
   signal: AbortSignal,
 ): Promise<Record<string, unknown> | null> {
-  if (!/^[A-Za-z0-9_-]{1,11}$/.test(shortcode)) return null;
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  let mediaId = 0n;
-  for (const char of shortcode) {
-    mediaId = mediaId * 64n + BigInt(alphabet.indexOf(char));
-  }
-
+  const mediaId = shortcodeToMediaId(shortcode);
+  if (!mediaId) return null;
   // The igdl=vp9 parameter identifies this request to the desktop User-Agent rule.
-  const url = `https://www.instagram.com/api/v1/media/${mediaId}/info/?igdl=vp9`;
+  return fetchMediaInfo(`${MEDIA_INFO_BASE}/${mediaId}/info/?igdl=vp9`, signal);
+}
+
+async function fetchMediaInfo(url: string, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
   const response = await fetch(url, {
     credentials: "include",
     headers: {
@@ -192,12 +156,13 @@ export async function getUrlFromInfoApi(
   const data = await getDataFromAPI(articleNode, knownPostId);
   if (!data) return null;
 
-  if ("carousel_media" in data) {
+  if (Array.isArray(data.carousel_media)) {
     const arr = data.carousel_media as Array<Record<string, unknown>>;
     const item = arr[Math.max(mediaIdx, 0)];
+    if (!item) return null;
     const owner =
       (item.owner as { username?: string } | undefined)?.username ||
-      (data.owner as { username?: string } | undefined)?.username ||
+      ((data.owner ?? data.user) as { username?: string } | undefined)?.username ||
       "unknown";
     return {
       ...item,
@@ -215,7 +180,7 @@ export async function getUrlFromInfoApi(
   return {
     ...data,
     url: getImgOrVideoUrl(data),
-    owner: (data.owner as { username?: string } | undefined)?.username ?? "unknown",
+    owner: ((data.owner ?? data.user) as { username?: string } | undefined)?.username ?? "unknown",
     coauthor_producers:
       (data.coauthor_producers as Array<{ username?: string }> | undefined)?.map(
         (i) => i.username,
