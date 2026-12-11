@@ -191,14 +191,14 @@ export async function storyOnClicked(target: HTMLAnchorElement, saveAs = false):
           return;
         }
       }
-      if (isMediaUrl(view.url)) {
-        await save(view.url, getMediaName(view.url), view.time ? dayjs(view.time) : undefined);
-        return;
-      }
-      if (!requested) {
+      if (!requested && (mediaId || !isMediaUrl(view.url))) {
         requested = true;
         const reel = await fetchStoryReel(username, storageCache.storiesUserIds.get(username));
         if (reel && await useReel(reel)) return;
+      }
+      if (isMediaUrl(view.url)) {
+        await save(view.url, getMediaName(view.url), view.time ? dayjs(view.time) : undefined);
+        return;
       }
       if (download && isBlobUrl(view.url)) {
         const data = await resolveBlobUrlToDataUrl(view.url);

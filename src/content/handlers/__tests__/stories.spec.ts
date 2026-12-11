@@ -770,3 +770,14 @@ it("uses the partially filled progress bar when every segment has a child", asyn
   await storyOnClicked(document.querySelector("a")!);
   expect(openInNewTab).toHaveBeenCalledWith("https://cdn.example.com/two.mp4");
 });
+
+it("resolves an explicit story ID from the account list before using a stale viewer URL", async () => {
+  setPathname("/stories/alice/123/");
+  document.body.innerHTML = '<section><a></a><video src="https://cdn.example.com/previous.mp4"></video></section>';
+  const url = "https://cdn.example.com/requested.mp4";
+  vi.mocked(fetchStoryReel).mockResolvedValueOnce({
+    id: "42", user: { username: "alice" }, items: [{ id: "123_42", video_versions: [{ url }] }],
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledWith(url);
+});
