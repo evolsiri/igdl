@@ -70,9 +70,9 @@ The conversion is **last resort**, not the primary defense. When `<video>.src` i
 
 - **Tier A** — XHR-intercepted GraphQL cache (`storageCache.storiesReelsMedia`, `CACHE_KEYS.highlightMedia`). Populated by `src/inject.ts` / `src/xhr.ts` when the user navigates through the feed/profile.
 - **Tier B** — inline-JSON SSR data parsed from `<script>` tags. Available even when the XHR cache is empty (direct navigation skips the feed pre-load). Returns HTTPS CDN URLs and bypasses the unfetchable-MSE-blob trap entirely.
-  - Stories: `xdt_api__v1__feed__reels_media` — `src/content/handlers/stories.ts:findReelsMediaInJson`.
+  - Stories use `storyReelsInJson` in `src/content/handlers/stories.ts` for both story response shapes.
   - Highlights: `xdt_api__v1__feed__reels_media__connection` — `src/content/handlers/highlights.ts:findReelsConnection`.
-- **Tier C** — DOM scrape (`<video>.src`, `<img>.src`). Last resort. May yield a `blob:` URL; the conversion path tries to dereference, fails on MediaSource-backed blobs, and surfaces a "cannot read MSE video stream" failure toast.
+- **Media lookup and viewer fallback.** IGDL can request the selected story by media ID or match the visible item to the account’s story list. The viewer can also supply an HTTPS video or image URL. A readable blob is a final fallback for downloads. If a preview has no HTTPS media URL, IGDL shows an error.
 
 ### What the background hands to the downloads API
 

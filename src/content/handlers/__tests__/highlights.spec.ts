@@ -5,7 +5,10 @@ vi.mock("../../downloadBridge", () => ({
   reportFailure: vi.fn(),
 }));
 
-vi.mock("../../extractors/fn", () => ({
+vi.mock("../../extractors/fn", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../extractors/fn")>(),
+  getStoryMediaInfo: vi.fn(async () => null),
+  fetchStoryReel: vi.fn(async () => null),
   openInNewTab: vi.fn(async () => undefined),
 }));
 
@@ -17,7 +20,7 @@ vi.mock("../../extractors/storage", () => ({
 
 import { highlightsOnClicked } from "../highlights";
 import { downloadViaFlow, reportFailure } from "../../downloadBridge";
-import { openInNewTab } from "../../extractors/fn";
+import { fetchStoryReel, getStoryMediaInfo, openInNewTab } from "../../extractors/fn";
 import { CACHE_KEYS } from "../../../services/media-cache/keys";
 import type { HighlightMedia } from "../../../types/media-cache";
 
@@ -377,7 +380,7 @@ describe("highlightsOnClicked — blob: URL conversion (tier C)", () => {
     fetchSpy.mockRestore();
   });
 
-  it("does NOT convert a blob URL on the open-in-new-tab path (non-download-btn click)", async () => {
+  it("opens the highlight video from the reel API when the player uses a blob", async () => {
     setPathname("/stories/highlights/2222/");
     installChromeStorage();
 
@@ -386,13 +389,28 @@ describe("highlightsOnClicked — blob: URL conversion (tier C)", () => {
     const button = buildHighlightsModalWithBlobVideo({
       blobUrl: "blob:https://www.instagram.com/highlight-preview-blob",
     });
-    button.className = "view-btn"; // not "download-btn" — open-in-new-tab path
+    const url = "https://cdn.example.com/highlight.mp4";
+    vi.mocked(fetchStoryReel).mockResolvedValueOnce({ id: "highlight:2222", user: { username: "alice" },
+      items: [{ video_versions: [{ url }] }] });
+    button.className = "view-btn";
     await highlightsOnClicked(button, false);
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(downloadViaFlow).not.toHaveBeenCalled();
-    expect(openInNewTab).toHaveBeenCalledWith("blob:https://www.instagram.com/highlight-preview-blob");
+    expect(openInNewTab).toHaveBeenCalledWith(url);
 
     fetchSpy.mockRestore();
   });
+});
+
+it("opens the highlight item named in the URL even when the progress row still shows the first item", async () => {
+  setPathname("/stories/highlights/2222/333/");
+  installChromeStorage({ [CACHE_KEYS.highlightMedia]: { "2222": { id: "highlight:2222",
+    username: "alice", items: [{ url: "https://cdn.example.com/wrong.mp4", isVideo: true }] } } });
+  const button = buildHighlightsModal({ dotCount: 2, activeDotIndex: 0 });
+  button.className = "view-btn";
+  const url = "https://cdn.example.com/right.mp4";
+  vi.mocked(getStoryMediaInfo).mockResolvedValueOnce({ id: "333_22", video_versions: [{ url }] });
+  await highlightsOnClicked(button);
+  expect(openInNewTab).toHaveBeenCalledWith(url);
 });
