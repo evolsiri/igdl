@@ -27,6 +27,7 @@ export interface Settings {
   enableExploreVideoClickthrough: boolean;
   /** Download a reel's VP9 rendition when Instagram publishes one; off keeps the standard video. */
   preferVp9Reels: boolean;
+  convertVp9ToH264: boolean;
 
   // Profile Directories
   profileDirectories: ProfileDirEntry[];

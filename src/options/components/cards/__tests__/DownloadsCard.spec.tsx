@@ -11,9 +11,8 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
 }
 
 describe("DownloadsCard", () => {
-  it("renders all 14 settings by default", () => {
+  it("renders all 15 settings by default", () => {
     render(<DownloadsCard settings={makeSettings()} onPatch={() => {}} />);
-    // 14 settings = 4 text fields + 10 toggles (labels appear exactly once each)
     expect(screen.getByLabelText("Default download directory")).toBeTruthy();
     expect(screen.getByLabelText("Prefix")).toBeTruthy();
     expect(screen.getByLabelText("Always prompt Save As")).toBeTruthy();
@@ -104,6 +103,18 @@ describe("DownloadsCard", () => {
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
     expect(onPatch).toHaveBeenCalledWith({ preferVp9Reels: true });
+  });
+
+  it("requires VP9 downloads before enabling H.264 conversion", () => {
+    const onPatch = vi.fn();
+    const { rerender } = render(<DownloadsCard settings={makeSettings()} onPatch={onPatch} />);
+    const input = screen.getByLabelText("Convert VP9 reels to H.264") as HTMLInputElement;
+    expect(input.disabled).toBe(true);
+    expect(input.checked).toBe(false);
+    rerender(<DownloadsCard settings={makeSettings({ preferVp9Reels: true })} onPatch={onPatch} />);
+    expect(input.disabled).toBe(false);
+    fireEvent.click(input);
+    expect(onPatch).toHaveBeenCalledWith({ convertVp9ToH264: true });
   });
 
   it("resets 'Download reels in VP9' back to off", () => {

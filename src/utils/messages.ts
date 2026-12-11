@@ -1,4 +1,4 @@
-import type { Message, MessageResponse } from "../types/messages";
+import type { H264Request, Message, MessageResponse } from "../types/messages";
 
 /**
  * Typed wrapper around `chrome.runtime.sendMessage`. Always resolves with a
@@ -12,7 +12,7 @@ import type { Message, MessageResponse } from "../types/messages";
  * else console.error("download failed:", response.error);
  */
 export async function sendMessage<T = unknown>(
-  message: Message,
+  message: Message | H264Request,
 ): Promise<MessageResponse<T>> {
   try {
     const response = (await chrome.runtime.sendMessage(message)) as unknown;

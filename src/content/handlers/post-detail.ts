@@ -1,6 +1,6 @@
 import dayjs from "dayjs";
 import { downloadViaFlow, reportFailure } from "../downloadBridge";
-import { resolveReelVp9 } from "../extractors/dash";
+import { isReelMedia, resolveReelVp9 } from "../extractors/dash";
 import { getMediaName } from "../extractors/filename";
 import { checkType, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
 import { storageCache } from "../extractors/storage";
@@ -157,6 +157,7 @@ export async function postDetailOnClicked(target: HTMLAnchorElement, saveAs = fa
               ? mediaIndex + 1
               : undefined,
           type: "post",
+          isReel: isReelMedia(res?.product_type),
           // Reels also surface as feed posts and in post dialogs.
           vp9: await resolveReelVp9(res),
         },

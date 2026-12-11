@@ -93,9 +93,14 @@ export const EnablesVp9Reels: Story = {
     const toggle = canvas.getByRole("checkbox", { name: /download reels in vp9/i });
     // Off until the user opts in: the standard video stays the default download.
     await expect(toggle).not.toBeChecked();
+    const convert = canvas.getByRole("checkbox", { name: "Convert VP9 reels to H.264" });
+    await expect(convert).toBeDisabled();
     await userEvent.click(toggle);
     await expect(args.onPatch).toHaveBeenCalledWith({ preferVp9Reels: true });
     await expect(toggle).toBeChecked();
+    await userEvent.click(convert);
+    await expect(args.onPatch).toHaveBeenCalledWith({ convertVp9ToH264: true });
+    await expect(convert).toBeChecked();
   },
 };
 

@@ -9,6 +9,7 @@ function setup() {
   return {
     deps: {
       settings: createSettingsService({ storage }),
+      buildH264: vi.fn(),
       mediaCache: createMediaCacheService({ storage }),
       remux: { build: vi.fn(async () => new Blob(["remuxed"], { type: "video/mp4" })) },
     },

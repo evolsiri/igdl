@@ -80,7 +80,7 @@ export async function handleDownloadMedia(
       // Checking again here makes the setting a switch that holds whatever a
       // page gets a content script to send.
       const vp9 = settings.preferVp9Reels ? message.resource.vp9 : undefined;
-      const vp9File = vp9 ? await buildVp9(vp9, deps) : null;
+      const vp9File = vp9 ? await buildVp9(vp9, deps, settings.convertVp9ToH264) : null;
       const downloadId = await download(
         vp9File ?? (await mintDownloadUrl(message.resource.url)),
         { filename, saveAs: message.saveAs ?? settings.alwaysPromptSaveAs },
@@ -88,7 +88,11 @@ export async function handleDownloadMedia(
       await deps.settings.incrementDownload(message.resource.username);
       return {
         ok: true as const,
-        data: vp9 ? { downloadId, usedVp9: vp9File !== null } : { downloadId },
+        data: {
+          downloadId,
+          ...(vp9 && { usedVp9: vp9File !== null }),
+          ...(vp9 && settings.convertVp9ToH264 && { convertedToH264: vp9File !== null }),
+        },
       };
     });
   } catch (err) {
@@ -175,7 +179,7 @@ async function download(
  * logging why — when any step fails, so the caller can fall back to the
  * standard video.
  */
-function buildVp9(rendition: DashRendition, deps: BackgroundDeps): Promise<MintedUrl | null> {
+function buildVp9(rendition: DashRendition, deps: BackgroundDeps, convert: boolean): Promise<MintedUrl | null> {
   const built = vp9Turn.then(async () => {
     try {
       // The rendition arrives in a message from a content script, and its URLs
@@ -184,7 +188,8 @@ function buildVp9(rendition: DashRendition, deps: BackgroundDeps): Promise<Minte
       if (rendition.audioUrl !== undefined && !isInstagramCdnUrl(rendition.audioUrl)) {
         throw new Error("VP9 audio URL is not a CDN URL");
       }
-      return await mintDownloadUrl(await deps.remux.build(rendition));
+      const file = convert ? await deps.buildH264(rendition) : await deps.remux.build(rendition);
+      return await mintDownloadUrl(file);
     } catch (err) {
       console.warn("[igdl] VP9 remux failed, downloading the standard video instead:", err);
       return null;

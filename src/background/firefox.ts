@@ -1,4 +1,5 @@
 import { createMediaCacheService } from "../services/media-cache/media-cache";
+import { buildH264 } from "../services/remux/h264";
 import { createRemuxService } from "../services/remux/remux";
 import { createSettingsService } from "../services/settings/settings";
 import { registerSharedBackground } from "./shared/register";
@@ -18,6 +19,7 @@ import { registerSharedBackground } from "./shared/register";
  */
 
 const deps = {
+  buildH264,
   settings: createSettingsService(),
   mediaCache: createMediaCacheService(),
   remux: createRemuxService(),

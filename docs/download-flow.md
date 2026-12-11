@@ -127,6 +127,10 @@ Consequences:
 
 ## VP9 reels (the remux path)
 
+Each reel filename starts with the Instagram username. This applies to reels on post pages and to the standard video if VP9 preparation fails.
+
+**Convert VP9 reels to H.264** is off by default. Enable **Download reels in VP9** to make it available. The extension converts the VP9 video in the browser at its source resolution and keeps its audio when present. If conversion fails, the extension saves the standard video and shows a message.
+
 With **Download reels in VP9** on (`settings.preferVp9Reels`, off by default), a reel downloads as Instagram's VP9 encoding instead of the standard video. The standard video is `video_versions[0]` — a single progressive H.264 file with video and audio together. The VP9 encoding exists only inside the item's DASH manifest (`video_dash_manifest`), as a video-only stream next to a separate audio stream. Saving it therefore takes three extra steps:
 
 1. **Pick** (content script). `await resolveReelVp9(item)` returns a `DashRendition` when all of these conditions are true:
@@ -137,7 +141,7 @@ With **Download reels in VP9** on (`settings.preferVp9Reels`, off by default), a
 
    The rendition travels on `MediaResource.vp9`; `MediaResource.url` stays the standard video.
 2. **Remux** (background). `handleDownloadMedia` sees `resource.vp9`, checks the setting itself, calls `RemuxService.build()` to fetch both streams and stream-copy them into one MP4, and downloads that file under the same filename the standard video would have had. See [`services/remux.md`](./services/remux.md).
-3. **Report** (content script). The response carries `usedVp9`. `queueResource` shows `Preparing VP9 download…` while it waits; `downloadAll` then shows `Downloaded @user in VP9`.
+3. **Report** (content script). The response carries `usedVp9`. `queueResource` shows `Preparing VP9 download…` while it waits; `downloadAll` then shows the codec of the saved video.
 
 Consequences:
 

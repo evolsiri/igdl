@@ -18,7 +18,7 @@ function createDownloadService(): DownloadService;
 
 `queue()` sends a `DOWNLOAD_MEDIA` message via `sendMessage()` and unwraps the response. The `saveAs` option overrides `settings.alwaysPromptSaveAs` for that one call (used by the never-ask path so dialogs always appear).
 
-`usedVp9` is set only for a resource that carried a `vp9` rendition, and only while the user's `preferVp9Reels` setting is on — the background ignores the rendition otherwise: `true` when the background downloaded the remuxed VP9 file, `false` when the remux failed and it downloaded `resource.url` instead. For such a resource the call lasts as long as the fetch and remux do — seconds, not milliseconds — so callers go through `queueResource()` in `src/content/flow/download.tsx`, which shows a loading toast for the wait.
+For a VP9 request, `usedVp9` tells the caller if the download used the VP9 source. For a conversion request, `convertedToH264` tells it if the H.264 conversion succeeded. If preparation fails, the background downloads the standard video and returns `false` for the requested operations. `queueResource()` shows a loading message during preparation.
 
 `transport` is set on a failure when the background never answered — `sendMessage` could not reach it, it was torn down before replying, or what came back was not a response at all — as opposed to answering with an error. `queueResource()` uses it: a VP9 request that got no answer is sent once more without the `vp9` rendition, because the background's own fallback to the standard video died with it. A request made with `saveAs` is the exception and is not retried — see "VP9 reels" in `../download-flow.md`.
 

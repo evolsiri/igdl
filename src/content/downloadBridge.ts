@@ -121,13 +121,14 @@ async function startFlow(params: DownloadParams, saveAs: boolean): Promise<void>
     index: params.index,
     extension: inferExtension(params.url),
     isVideo: /\.mp4($|\?)|video/i.test(params.url),
+    ...(params.isReel && { isReel: true }),
     ...(params.vp9 && { vp9: params.vp9 }),
   };
   if (saveAs) {
     const deps = getFlowDeps();
     const result = await queueResource(resource, deps, { saveAs: true });
     if (!result.ok) deps.toast.failure(`Download failed: ${result.error}`);
-    else if (result.usedVp9 === false) deps.toast.info(vp9FallbackMessage(username));
+    else if (result.usedVp9 === false) deps.toast.info(vp9FallbackMessage(username, result.convertedToH264));
     return;
   }
   await handleDownloadClick([resource], getFlowDeps());
