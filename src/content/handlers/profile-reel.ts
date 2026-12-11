@@ -2,7 +2,7 @@ import dayjs from "dayjs";
 import { downloadViaFlow, reportFailure } from "../downloadBridge";
 import { resolveReelVp9 } from "../extractors/dash";
 import { getMediaName } from "../extractors/filename";
-import { checkType, getUrlFromInfoApi, openInNewTab } from "../extractors/fn";
+import { checkType, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
 
 async function fetchVideoURL(
   containerNode: HTMLElement,
@@ -112,7 +112,7 @@ async function getUrl(): Promise<
 export async function handleProfileReel(target: HTMLAnchorElement, saveAs = false): Promise<void> {
   try {
     const data = await getUrl();
-    if (!data?.url) throw new Error("profile reel cannot get url");
+    if (!data?.url) return reportFailure(POST_MEDIA_UNAVAILABLE);
 
     const { url, res } = data;
     if (target.className.includes("download-btn") || saveAs) {

@@ -83,6 +83,16 @@ describe("postOnClicked — a reel shown as a feed post", () => {
     );
   });
 
+  it("gets the post URL when a list in the article has no carousel controls", async () => {
+    const target = mountArticle();
+    document.querySelector("article")!.insertAdjacentHTML("beforeend", '<ul><li style="" class="comment"></li></ul>');
+    vi.mocked(getUrlFromInfoApi).mockResolvedValueOnce(infoItem());
+
+    await postOnClicked(target);
+
+    expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({ url: STANDARD_URL }), false);
+  });
+
   it("passes the VP9 rendition for a reel once the setting is on", async () => {
     setVp9(true);
     const target = mountArticle();

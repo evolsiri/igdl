@@ -3,7 +3,7 @@ import { downloadViaFlow, reportFailure } from "../downloadBridge";
 import { resolveReelVp9 } from "../extractors/dash";
 import { getParentArticleNode } from "../extractors/dom";
 import { getMediaName } from "../extractors/filename";
-import { checkType, getUrlFromInfoApi, openInNewTab } from "../extractors/fn";
+import { checkType, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
 import { storageCache } from "../extractors/storage";
 
 /**
@@ -104,13 +104,15 @@ async function postGetUrl(articleNode: HTMLElement): Promise<PostUrlResult | nul
       }
 
       if (dotsList.length === 0) {
+        res = await getUrlFromInfoApi(articleNode);
+        if (res?.url && !res.origin_data) return { url: res.url as string, res };
         const imgList = articleNode.querySelectorAll(
           `${isPostView ? ":scope>div>div:nth-child(1)" : ""} li img`,
         );
         const { x, right } = articleNode.getBoundingClientRect();
         for (const item of Array.from(imgList)) {
           const rect = item.getBoundingClientRect();
-          if (rect.x > x && rect.right < right) {
+          if (rect.width > 0 && rect.x >= x && rect.right <= right) {
             url = item.getAttribute("src");
             return { url };
           }
@@ -163,7 +165,7 @@ export async function postOnClicked(target: HTMLAnchorElement, saveAs = false): 
     if (!articleNode) throw new Error("cannot find article node");
 
     const data = await postGetUrl(articleNode);
-    if (!data?.url) throw new Error("post cannot get url");
+    if (!data?.url) return reportFailure(POST_MEDIA_UNAVAILABLE);
 
     const { url, res, mediaIndex } = data;
 

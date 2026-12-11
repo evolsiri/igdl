@@ -15,6 +15,8 @@ afterEach(() => {
 
 describe("findPostId", () => {
   it.each([
+    ["/p/CODE1/", "CODE1"],
+    ["/alice/p/CODE1", "CODE1"],
     ["/reels/CODE1/", "CODE1"],
     ["/reel/CODE1/", "CODE1"],
     ["/stories/alice/3141592653/", "3141592653"],
@@ -31,6 +33,11 @@ describe("findPostId", () => {
     expect(findPostId(document.querySelector("main"))).toBe("CODE1");
   });
 
+  it("finds a reel permalink in the selected feed article", () => {
+    document.body.innerHTML = '<article><a href="/alice/reel/CODE1?source=feed">2h</a></article>';
+    expect(findPostId(document.querySelector("article"))).toBe("CODE1");
+  });
+
   it("falls back to the first /p/ link inside the article elsewhere", () => {
     setPath("/");
     document.body.innerHTML = '<article><a href="/alice/">alice</a><a href="/p/POST9/">2h</a></article>';
@@ -40,13 +47,11 @@ describe("findPostId", () => {
 });
 
 describe("getDataFromAPI", () => {
-  function mockInstagram(mediaIdByShortcode: Record<string, string>) {
+  function mockInstagram() {
     const requested: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       requested.push(url);
-      const page = url.match(/instagram\.com\/p\/([^/]+)\//);
-      if (page) return new Response(`{"media_id":"${mediaIdByShortcode[page[1]]}"}`);
       const info = url.match(/\/media\/(\d+)\/info\//);
       if (info) return new Response(JSON.stringify({ items: [{ pk: info[1] }] }));
       return new Response("", { status: 404 });
@@ -63,39 +68,53 @@ describe("getDataFromAPI", () => {
 
   it("looks up the post named by knownPostId, not the one in the URL", async () => {
     addAppId();
-    const requested = mockInstagram({ CLICKED: "111", SCROLLED: "222" });
+    const requested = mockInstagram();
     // The user clicked CLICKED, then the feed moved on.
     setPath("/reels/SCROLLED/");
 
     const item = await getDataFromAPI(null, "CLICKED");
 
-    expect(item).toEqual({ pk: "111" });
-    expect(requested.some((url) => url.includes("/p/CLICKED/"))).toBe(true);
+    expect(item).toEqual({ pk: "149384896771" });
+    expect(requested).toEqual(["https://www.instagram.com/api/v1/media/149384896771/info/"]);
     expect(requested.some((url) => url.includes("SCROLLED"))).toBe(false);
   });
 
   it("finds the post from the URL when no id is given", async () => {
     addAppId();
-    mockInstagram({ FROMURL: "333" });
+    mockInstagram();
     setPath("/reels/FROMURL/");
 
-    expect(await getDataFromAPI(null)).toEqual({ pk: "333" });
+    expect(await getDataFromAPI(null)).toEqual({ pk: "362089104459" });
   });
 
   it("looks up the named post even when the page has moved on to a story", async () => {
     addAppId();
-    const requested = mockInstagram({ CLICKED2: "444" });
+    const requested = mockInstagram();
     // Left alone, a story URL supplies its own media id and the shortcode is ignored.
     setPath("/stories/bob/9876543210/");
 
     const item = await getDataFromAPI(null, "CLICKED2");
 
-    expect(item).toEqual({ pk: "444" });
+    expect(item).toEqual({ pk: "9560633393398" });
     expect(requested.some((url) => url.includes("9876543210"))).toBe(false);
   });
 });
 
 describe("getUrlFromInfoApi", () => {
+  it("keeps the selected carousel slide and its owner", async () => {
+    setPath("/p/CAROUSEL/");
+    const video = "https://scontent.cdninstagram.com/second.mp4";
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ items: [{
+      user: { username: "alice" },
+      carousel_media: [
+        { image_versions2: { candidates: [{ url: "https://scontent.cdninstagram.com/first.jpg" }] } },
+        { video_versions: [{ url: video }] },
+      ],
+    }] }));
+
+    expect(await getUrlFromInfoApi(null, 1)).toMatchObject({ url: video, owner: "alice" });
+  });
+
   it("passes a known post id through, so the lookup doesn't go by the URL", async () => {
     const script = document.createElement("script");
     script.type = "application/json";
@@ -105,8 +124,7 @@ describe("getUrlFromInfoApi", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       requested.push(url);
-      if (url.includes("/p/CLICKED3/")) return new Response('{"media_id":"555"}');
-      if (url.includes("/media/555/info/")) {
+      if (url.includes("/media/9560633393399/info/")) {
         return new Response(
           JSON.stringify({
             items: [{ code: "CLICKED3", owner: { username: "alice" }, video_versions: [{ url: "https://cdn.example.com/v.mp4" }] }],

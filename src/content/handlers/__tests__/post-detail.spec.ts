@@ -5,7 +5,8 @@ vi.mock("../../downloadBridge", () => ({
   reportFailure: vi.fn(),
 }));
 
-vi.mock("../../extractors/fn", () => ({
+vi.mock("../../extractors/fn", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../extractors/fn")>(),
   checkType: vi.fn(() => "pc"),
   getUrlFromInfoApi: vi.fn(async () => null),
   openInNewTab: vi.fn(() => undefined),
@@ -19,7 +20,7 @@ vi.mock("../../extractors/storage", () => ({
 }));
 
 import { postDetailOnClicked } from "../post-detail";
-import { downloadViaFlow } from "../../downloadBridge";
+import { downloadViaFlow, reportFailure } from "../../downloadBridge";
 import { getUrlFromInfoApi } from "../../extractors/fn";
 import { storageCache } from "../../extractors/storage";
 
@@ -71,6 +72,39 @@ function mountDetailPage(pathname: string): HTMLAnchorElement {
 }
 
 describe("postDetailOnClicked", () => {
+  it("downloads a photo from its permalink without embedded IDs or a media element", async () => {
+    const target = mountDetailPage("/alice/p/DGHV_U2Qz1z/");
+    const actual = await vi.importActual<typeof import("../../extractors/fn")>("../../extractors/fn");
+    vi.mocked(getUrlFromInfoApi).mockImplementationOnce(actual.getUrlFromInfoApi);
+    const photo = "https://scontent.cdninstagram.com/photo.jpg";
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
+      items: [{ user: { username: "alice" }, carousel_media: null, video_versions: null, image_versions2: { candidates: [{ url: photo }] } }],
+    }));
+
+    await postDetailOnClicked(target);
+
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://www.instagram.com/api/v1/media/3568917940403387763/info/",
+      expect.objectContaining({ credentials: "include" }),
+    );
+    expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({ url: photo, username: "alice" }), false);
+  });
+
+  it("explains a missing media URL when Instagram refuses access", async () => {
+    const target = mountDetailPage("/p/CODE1/");
+    const actual = await vi.importActual<typeof import("../../extractors/fn")>("../../extractors/fn");
+    vi.mocked(getUrlFromInfoApi).mockImplementationOnce(actual.getUrlFromInfoApi);
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 401 }));
+
+    await postDetailOnClicked(target);
+
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://www.instagram.com/api/v1/media/37237045/info/", expect.any(Object),
+    );
+    expect(reportFailure).toHaveBeenCalledWith(expect.stringContaining("view it while logged in"));
+    expect(downloadViaFlow).not.toHaveBeenCalled();
+  });
+
   it("downloads the standard video while the VP9 setting is off", async () => {
     const target = mountDetailPage("/alice/reel/CODE1/");
     vi.mocked(getUrlFromInfoApi).mockResolvedValueOnce(infoItem());
