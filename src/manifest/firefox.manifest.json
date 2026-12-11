@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "igdl",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "Instagram and Threads media downloader with per-profile download directories.",
   "permissions": [
     "storage",
@@ -16,7 +16,11 @@
   ],
   "declarative_net_request": {
     "rule_resources": [
-      { "id": "vp9", "enabled": true, "path": "vp9-request-rules.json" }
+      {
+        "id": "vp9",
+        "enabled": true,
+        "path": "vp9-request-rules.json"
+      }
     ]
   },
   "background": {
