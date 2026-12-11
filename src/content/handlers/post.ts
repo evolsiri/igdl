@@ -1,9 +1,9 @@
 import dayjs from "dayjs";
 import { downloadViaFlow, reportFailure } from "../downloadBridge";
-import { isReelMedia, resolveReelVp9 } from "../extractors/dash";
+import { resolveReelVp9 } from "../extractors/dash";
 import { getParentArticleNode } from "../extractors/dom";
 import { getMediaName } from "../extractors/filename";
-import { checkType, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
+import { checkType, findPostPermalink, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
 import { storageCache } from "../extractors/storage";
 
 /**
@@ -164,6 +164,7 @@ export async function postOnClicked(target: HTMLAnchorElement, saveAs = false): 
     const articleNode = getParentArticleNode(target);
     if (!articleNode) throw new Error("cannot find article node");
 
+    const permalink = findPostPermalink(articleNode);
     const data = await postGetUrl(articleNode);
     if (!data?.url) return reportFailure(POST_MEDIA_UNAVAILABLE);
 
@@ -177,7 +178,7 @@ export async function postOnClicked(target: HTMLAnchorElement, saveAs = false): 
         postTime = dayjs.unix(res.taken_at as number).valueOf();
       } else {
         postTime = articleNode.querySelector("time")?.getAttribute("datetime");
-        posterName = articleNode.querySelector("a")?.getAttribute("href")?.replace(/\//g, "");
+        posterName = permalink?.username ?? articleNode.querySelector("a")?.getAttribute("href")?.replace(/\//g, "");
       }
       await downloadViaFlow(
         {
@@ -190,9 +191,8 @@ export async function postOnClicked(target: HTMLAnchorElement, saveAs = false): 
               ? mediaIndex + 1
               : undefined,
           type: "post",
-          isReel: isReelMedia(res?.product_type),
           // Reels also surface as feed posts and in post dialogs.
-          vp9: await resolveReelVp9(res),
+          vp9: await resolveReelVp9(res, permalink?.isReel ? permalink.code : undefined),
         },
         saveAs,
       );

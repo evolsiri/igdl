@@ -31,8 +31,6 @@ export interface MediaResource {
    * that instead of `url`, which stays the fallback if the remux fails.
    */
   vp9?: DashRendition;
-  /** The post contains a reel, including a reel on the home feed. */
-  isReel?: boolean;
 }
 
 /**

@@ -121,7 +121,6 @@ async function startFlow(params: DownloadParams, saveAs: boolean): Promise<void>
     index: params.index,
     extension: inferExtension(params.url),
     isVideo: /\.mp4($|\?)|video/i.test(params.url),
-    ...(params.isReel && { isReel: true }),
     ...(params.vp9 && { vp9: params.vp9 }),
   };
   if (saveAs) {

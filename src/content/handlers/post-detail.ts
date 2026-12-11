@@ -1,8 +1,8 @@
 import dayjs from "dayjs";
 import { downloadViaFlow, reportFailure } from "../downloadBridge";
-import { isReelMedia, resolveReelVp9 } from "../extractors/dash";
+import { resolveReelVp9 } from "../extractors/dash";
 import { getMediaName } from "../extractors/filename";
-import { checkType, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
+import { checkType, findPostPermalink, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
 import { storageCache } from "../extractors/storage";
 
 async function fetchVideoURL(
@@ -129,6 +129,7 @@ export async function postDetailOnClicked(target: HTMLAnchorElement, saveAs = fa
       return;
     }
 
+    const permalink = findPostPermalink(containerNode);
     const data = await getUrl(containerNode);
     if (!data?.url) return reportFailure(POST_MEDIA_UNAVAILABLE);
     const { url, res, mediaIndex } = data;
@@ -144,7 +145,7 @@ export async function postDetailOnClicked(target: HTMLAnchorElement, saveAs = fa
         const name = document.querySelector<HTMLDivElement>(
           "section main>div>div>div>div:nth-child(2)>div>div>div>div:nth-child(2)>div>div>div",
         );
-        if (name) posterName = name.innerText || posterName;
+        posterName = permalink?.username ?? name?.innerText;
       }
       await downloadViaFlow(
         {
@@ -157,9 +158,8 @@ export async function postDetailOnClicked(target: HTMLAnchorElement, saveAs = fa
               ? mediaIndex + 1
               : undefined,
           type: "post",
-          isReel: isReelMedia(res?.product_type),
           // Reels also surface as feed posts and in post dialogs.
-          vp9: await resolveReelVp9(res),
+          vp9: await resolveReelVp9(res, permalink?.isReel ? permalink.code : undefined),
         },
         saveAs,
       );

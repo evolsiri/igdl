@@ -41,19 +41,30 @@ export function findAppId(): string | null {
   return null;
 }
 
+function parsePostPermalink(pathname: string) {
+  const match = pathname.match(/^\/(?:([\w.]+)\/)?(p|reels?)\/([\w-]+)\/?$/);
+  return match && { code: match[3], isReel: match[2] !== "p", username: match[1] };
+}
+
+export function findPostPermalink(articleNode: HTMLElement | null) {
+  const page = parsePostPermalink(window.location.pathname);
+  if (page) return page;
+
+  let firstPermalink: ReturnType<typeof parsePostPermalink> = null;
+  for (const anchor of articleNode?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []) {
+    if (anchor.origin !== window.location.origin) continue;
+    const permalink = parsePostPermalink(anchor.pathname);
+    if (!permalink) continue;
+    if (anchor.querySelector("time")) return permalink;
+    firstPermalink ??= permalink;
+  }
+  return firstPermalink;
+}
+
 export function findPostId(articleNode: HTMLElement | null): string | null {
   const pathname = window.location.pathname;
   if (pathname.startsWith("/stories/")) return pathname.split("/")[3] || null;
-  const permalink = /^\/(?:[^/]+\/)?(?:p|reels?)\/([\w-]+)\/?$/;
-  const pageCode = pathname.match(permalink)?.[1];
-  if (pageCode) return pageCode;
-
-  for (const anchor of articleNode?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []) {
-    if (anchor.origin !== window.location.origin) continue;
-    const code = anchor.pathname.match(permalink)?.[1];
-    if (code) return code;
-  }
-  return null;
+  return findPostPermalink(articleNode)?.code ?? null;
 }
 
 /**

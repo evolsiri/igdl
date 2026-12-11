@@ -2,10 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../downloadBridge", () => ({
   downloadViaFlow: vi.fn(async () => undefined),
+  reportVp9Lookup: vi.fn(() => () => undefined),
   reportFailure: vi.fn(),
 }));
 
-vi.mock("../../extractors/fn", () => ({
+vi.mock("../../extractors/fn", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../extractors/fn")>(),
+  getDesktopMediaInfo: vi.fn(),
   checkType: vi.fn(() => "pc"),
   getUrlFromInfoApi: vi.fn(async () => null),
   openInNewTab: vi.fn(() => undefined),
@@ -20,7 +23,7 @@ vi.mock("../../extractors/storage", () => ({
 
 import { postOnClicked } from "../post";
 import { downloadViaFlow } from "../../downloadBridge";
-import { getUrlFromInfoApi } from "../../extractors/fn";
+import { getDesktopMediaInfo, getUrlFromInfoApi } from "../../extractors/fn";
 import { storageCache } from "../../extractors/storage";
 
 const STANDARD_URL = "https://cdn.example.com/standard-720p.mp4";
@@ -104,6 +107,30 @@ describe("postOnClicked — a reel shown as a feed post", () => {
       expect.objectContaining({ url: STANDARD_URL, type: "post", vp9: VP9 }),
       false,
     );
+  });
+
+  it("uses the clicked article's reel permalink when the media has no product type", async () => {
+    setVp9(true);
+    const target = mountArticle();
+    target.closest("article")!.insertAdjacentHTML("beforeend", '<a href="/alice/reel/CODE/">Reel</a>');
+    vi.mocked(getUrlFromInfoApi).mockResolvedValueOnce(infoItem({ product_type: undefined, code: "CODE" }));
+
+    await postOnClicked(target);
+
+    expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({ vp9: VP9 }), false);
+  });
+
+  it("gets the desktop rendition for the clicked reel when only the DOM has the standard video", async () => {
+    setVp9(true);
+    const target = mountArticle();
+    target.closest("article")!.insertAdjacentHTML("afterbegin",
+      `<a href="/alice/reel/CODE/">Reel</a><div><video src="${STANDARD_URL}"></video></div>`);
+    vi.mocked(getDesktopMediaInfo).mockResolvedValueOnce(infoItem({ code: "CODE" }));
+
+    await postOnClicked(target);
+
+    expect(getDesktopMediaInfo).toHaveBeenCalledWith("CODE", expect.any(AbortSignal));
+    expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({ username: "alice", vp9: VP9 }), false);
   });
 
   it("recognizes a reel opened in a post dialog", async () => {

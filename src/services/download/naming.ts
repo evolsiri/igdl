@@ -24,9 +24,7 @@ export function buildFilename(
   now: Date = new Date(),
 ): string {
   let name = settings.filenameTemplate;
-  const isReel = resource.type === "reel" || resource.isReel || !!resource.vp9;
-  if (isReel && !name.startsWith("{username}")) name = `{username}-${name}`;
-  if (!isReel) name = name.replace(/\{username\}/g, resource.username);
+  name = name.replace(/\{username\}/g, resource.username);
   name = name.replace(/\{id\}/g, resource.id);
   name = name.replace(/\{type\}/g, resource.type);
   name = name.replace(
@@ -38,11 +36,6 @@ export function buildFilename(
   // Collapse repeated separators that appear when two placeholders are blank.
   name = name.replace(/([-_])\1+/g, "$1");
   name = sanitizeFilename(name);
-  if (isReel) {
-    // Keep underscores in the Instagram username when cleaning template separators.
-    const username = /^[\w.]+$/.test(resource.username) ? resource.username : sanitizeFilename(resource.username);
-    name = name.replace(/\{username\}/g, () => username);
-  }
 
   if (resource.index !== undefined && settings.useCarouselIndexing) {
     name = `${name}_${resource.index}`;

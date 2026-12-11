@@ -127,7 +127,7 @@ Consequences:
 
 ## VP9 reels (the remux path)
 
-Each reel filename starts with the Instagram username. This applies to reels on post pages and to the standard video if VP9 preparation fails.
+All reel downloads use the configured filename template. Include `{username}` where the Instagram username should appear.
 
 **Convert VP9 reels to H.264** is off by default. Enable **Download reels in VP9** to make it available. The extension converts the VP9 video in the browser at its source resolution and keeps its audio when present. If conversion fails, the extension saves the standard video and shows a message.
 
@@ -155,7 +155,7 @@ Consequences:
 - **One reel, one preparation.** `downloadViaFlow` ignores a second click on a reel whose VP9 download is still in flight and says `VP9 download already in progress`, instead of fetching and remuxing the same streams twice. It knows the reel by the path of its VP9 stream, not the whole URL: the query string holds the CDN signature, which can differ between two responses.
 - **One build at a time.** A build holds both streams, the output and (on Chrome) its base64 copy in memory at once. Different reels, or the same reel from two tabs, can still be requested together, so the background queues builds: a second request waits, under its loading toast, until the first has its file.
 - **The file reaches `chrome.downloads.download` differently per browser.** Chrome's service worker has no `URL.createObjectURL`, so the file is passed as a base64 `data:` URL. Firefox rejects `data:` URLs in `downloads.download`, but its background page can mint a `blob:` URL, which is revoked once the download settles. See the URL contract in [`services/download.md`](./services/download.md).
-- **Desktop manifest request.** If the reel data has no usable VP9 stream, IGDL requests the reel's media info from `www.instagram.com` and shows `Checking for a VP9 version…`. The extension rule sets the desktop User-Agent for this request. IGDL uses the shortcode of the selected reel and checks the shortcode in the response. If the request fails or takes more than four seconds, IGDL downloads the standard video.
+- **Desktop manifest request.** In the home feed, the selected article’s reel permalink identifies the reel if the media data has no product type. If the reel data has no usable VP9 stream, IGDL requests the reel's media info from `www.instagram.com` and shows `Checking for a VP9 version…`. The extension rule sets the desktop User-Agent for this request. IGDL uses the shortcode of the selected reel and checks the shortcode in the response. If the request fails or takes more than four seconds, IGDL downloads the standard video.
 
 ## Cancellation
 

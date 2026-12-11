@@ -10,8 +10,6 @@ export interface DownloadParams {
   type?: MediaType;
   /** VP9 rendition to download in place of `url` — see `resolveReelVp9`. */
   vp9?: DashRendition;
-  /** The post contains a reel, including a reel on the home feed. */
-  isReel?: boolean;
 }
 
 /**

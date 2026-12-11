@@ -6,7 +6,7 @@ Turns a DASH rendition — a video-only stream plus an audio-only stream — int
 
 ## H.264 conversion
 
-When both reel settings are on, `buildH264()` reads the remuxed MP4. It uses Mediabunny and the browser encoder to produce an H.264 MP4 at the source resolution. Firefox runs the encoder in the background page. Chrome runs it in an offscreen document. If a track cannot be converted or the file exceeds the size limit, the download handler uses the standard video.
+When both reel settings are on, `buildH264()` reads the remuxed MP4. It uses Mediabunny and the browser encoder to produce an H.264 MP4 at the source resolution. Firefox runs the encoder in the background page. Chrome runs it in an offscreen document. The MP4 writer checks each write against the 128 MiB output limit before it grows the output buffer. This limits memory use while the source MP4 and decoded frames are also in memory. If a track cannot be converted or the output exceeds the limit, the download handler uses the standard video.
 
 ## Public API
 

@@ -70,22 +70,17 @@ describe("buildFilename", () => {
 
   it("interpolates {type} placeholder", () => {
     const settings = makeSettings({ filenameTemplate: "{type}-{id}" });
-    expect(buildFilename(makeResource({ type: "reel" }), settings, FIXED)).toBe("alice-reel-ABC.jpg");
+    expect(buildFilename(makeResource({ type: "reel" }), settings, FIXED)).toBe("reel-ABC.jpg");
   });
 
-  it("prefixes a VP9 reel opened as a post when the template omits the username", () => {
+  it("uses the ID alone for VP9 when the template contains only the ID", () => {
     const reel = makeResource({ vp9: { videoUrl: "v.mp4" }, extension: "mp4" });
-    expect(buildFilename(reel, makeSettings({ filenameTemplate: "{id}" }))).toBe("alice-ABC.mp4");
+    expect(buildFilename(reel, makeSettings({ filenameTemplate: "{id}" }))).toBe("ABC.mp4");
   });
 
-  it("preserves the username prefix and template separator for a reel in a feed", () => {
-    const reel = makeResource({ username: "_my__reels", isReel: true, extension: "mp4" });
-    expect(buildFilename(reel, makeSettings({ filenameTemplate: "{username}_{id}" }))).toBe("_my__reels_ABC.mp4");
-  });
-
-  it("adds the username when a reel ID happens to start with the same letters", () => {
-    const reel = makeResource({ type: "reel", username: "ab", id: "abc", extension: "mp4" });
-    expect(buildFilename(reel, makeSettings({ filenameTemplate: "{id}" }))).toBe("ab-abc.mp4");
+  it("keeps the username in the position specified by the reel template", () => {
+    const reel = makeResource({ type: "reel", extension: "mp4" });
+    expect(buildFilename(reel, makeSettings({ filenameTemplate: "{id}-{username}" }))).toBe("ABC-alice.mp4");
   });
 
   it("sanitizes illegal filename characters", () => {
