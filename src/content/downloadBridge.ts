@@ -144,13 +144,8 @@ export function reportSuccess(message: string): void {
 }
 
 /**
- * Loading toast for the manifest lookup that can precede a VP9 download on
- * the reels feed: nothing else is on screen while it runs. Call the returned
- * function once the lookup settles.
- *
- * @example
- * const dismiss = reportVp9Lookup();
- * try { item = await getDataFromAPI(null, code); } finally { dismiss(); }
+ * Show a loading message during a VP9 manifest request.
+ * Call the returned function to close the message.
  */
 export function reportVp9Lookup(): () => void {
   return getFlowDeps().toast.loading("Checking for a VP9 version…");

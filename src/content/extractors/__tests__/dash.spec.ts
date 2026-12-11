@@ -215,29 +215,29 @@ describe("resolveReelVp9", () => {
     setPath("/");
   });
 
-  it("returns nothing while the setting is off — the default", () => {
+  it("returns nothing while the setting is off — the default", async () => {
     storageCache.canonical = original;
     expect(original.preferVp9Reels).toBe(false);
-    expect(resolveReelVp9(reel)).toBeUndefined();
+    expect(await resolveReelVp9(reel)).toBeUndefined();
   });
 
-  it("returns the VP9 rendition of a reel once the setting is on", () => {
-    expect(resolveReelVp9(reel)).toEqual({ videoUrl: VP9_1080.url, audioUrl: AAC.url });
+  it("returns the VP9 rendition of a reel once the setting is on", async () => {
+    expect(await resolveReelVp9(reel)).toEqual({ videoUrl: VP9_1080.url, audioUrl: AAC.url });
   });
 
-  it("recognizes a reel shown in the home feed or a post dialog by its product type", () => {
+  it("recognizes a reel shown in the home feed or a post dialog by its product type", async () => {
     setPath("/p/DAbc123/");
-    expect(resolveReelVp9(reel)).toBeDefined();
+    expect(await resolveReelVp9(reel)).toBeDefined();
   });
 
-  it("leaves non-reel videos alone — carousel videos and classic feed videos keep the standard file", () => {
+  it("leaves non-reel videos alone — carousel videos and classic feed videos keep the standard file", async () => {
     setPath("/p/DAbc123/");
-    expect(resolveReelVp9({ ...reel, product_type: "feed" })).toBeUndefined();
-    expect(resolveReelVp9({ ...reel, product_type: "carousel_container" })).toBeUndefined();
-    expect(resolveReelVp9({ video_dash_manifest: reel.video_dash_manifest })).toBeUndefined();
+    expect(await resolveReelVp9({ ...reel, product_type: "feed" })).toBeUndefined();
+    expect(await resolveReelVp9({ ...reel, product_type: "carousel_container" })).toBeUndefined();
+    expect(await resolveReelVp9({ video_dash_manifest: reel.video_dash_manifest })).toBeUndefined();
   });
 
-  it("does not let a reel page override an explicit non-reel product type", () => {
+  it("does not let a reel page override an explicit non-reel product type", async () => {
     // The shape getUrlFromInfoApi returns for a carousel video: the child item, plus its parent.
     setPath("/reel/DAbc123/");
     const carouselVideo = {
@@ -245,22 +245,22 @@ describe("resolveReelVp9", () => {
       video_dash_manifest: reel.video_dash_manifest,
       origin_data: { product_type: "carousel_container" },
     };
-    expect(resolveReelVp9(carouselVideo)).toBeUndefined();
-    expect(resolveReelVp9({ ...reel, product_type: "feed" })).toBeUndefined();
+    expect(await resolveReelVp9(carouselVideo)).toBeUndefined();
+    expect(await resolveReelVp9({ ...reel, product_type: "feed" })).toBeUndefined();
   });
 
   it.each(["/reels/", "/alice/reels/", "/reels/audio/1234567890/", "/explore/", "/alice/"])(
     "does not treat %s as a reel page",
-    (pathname) => {
+    async (pathname) => {
       setPath(pathname);
-      expect(resolveReelVp9({ video_dash_manifest: reel.video_dash_manifest })).toBeUndefined();
+      expect(await resolveReelVp9({ video_dash_manifest: reel.video_dash_manifest })).toBeUndefined();
     },
   );
 
-  it("keeps the standard video when the best VP9 stream is smaller than it", () => {
+  it("keeps the standard video when the best VP9 stream is smaller than it", async () => {
     const small = manifest([H264_720, VP9_540], [AAC]);
     expect(
-      resolveReelVp9({
+      await resolveReelVp9({
         product_type: "clips",
         video_dash_manifest: small,
         video_versions: [{ type: 101, width: 720, height: 1280, url: cdn("standard") }],
@@ -268,36 +268,36 @@ describe("resolveReelVp9", () => {
     ).toBeUndefined();
     // Same size or larger is an upgrade worth taking.
     expect(
-      resolveReelVp9({
+      await resolveReelVp9({
         ...reel,
         video_versions: [{ type: 101, width: 720, height: 1280, url: cdn("standard") }],
       }),
     ).toEqual({ videoUrl: VP9_1080.url, audioUrl: AAC.url });
   });
 
-  it("only downloads video-only VP9 for a reel Instagram marks as having no audio", () => {
+  it("only downloads video-only VP9 for a reel Instagram marks as having no audio", async () => {
     const silent = manifest([VP9_1080]);
     expect(
-      resolveReelVp9({ product_type: "clips", video_dash_manifest: silent, has_audio: false }),
+      await resolveReelVp9({ product_type: "clips", video_dash_manifest: silent, has_audio: false }),
     ).toEqual({ videoUrl: VP9_1080.url });
     expect(
-      resolveReelVp9({ product_type: "clips", video_dash_manifest: silent, has_audio: true }),
+      await resolveReelVp9({ product_type: "clips", video_dash_manifest: silent, has_audio: true }),
     ).toBeUndefined();
-    expect(resolveReelVp9({ product_type: "clips", video_dash_manifest: silent })).toBeUndefined();
+    expect(await resolveReelVp9({ product_type: "clips", video_dash_manifest: silent })).toBeUndefined();
   });
 
   it.each(["/reel/DAbc123/", "/reels/DAbc123/", "/alice/reel/DAbc123/"])(
     "treats everything on %s as a reel, even when the payload omits product_type",
-    (pathname) => {
+    async (pathname) => {
       setPath(pathname);
-      expect(resolveReelVp9({ video_dash_manifest: reel.video_dash_manifest })).toEqual({
+      expect(await resolveReelVp9({ video_dash_manifest: reel.video_dash_manifest })).toEqual({
         videoUrl: VP9_1080.url,
         audioUrl: AAC.url,
       });
     },
   );
 
-  it("gives up on VP9, rather than on the download, when the manifest can't be parsed at all", () => {
+  it("gives up on VP9, rather than on the download, when the manifest can't be parsed at all", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.stubGlobal(
       "DOMParser",
@@ -308,7 +308,7 @@ describe("resolveReelVp9", () => {
       },
     );
     try {
-      expect(resolveReelVp9(reel)).toBeUndefined();
+      expect(await resolveReelVp9(reel)).toBeUndefined();
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining("could not read the DASH manifest"),
         expect.any(Error),
@@ -319,15 +319,15 @@ describe("resolveReelVp9", () => {
     }
   });
 
-  it("returns nothing for a reel that has no VP9 encoding", () => {
+  it("returns nothing for a reel that has no VP9 encoding", async () => {
     expect(
-      resolveReelVp9({ product_type: "clips", video_dash_manifest: manifest([H264_720], [AAC]) }),
+      await resolveReelVp9({ product_type: "clips", video_dash_manifest: manifest([H264_720], [AAC]) }),
     ).toBeUndefined();
-    expect(resolveReelVp9({ product_type: "clips" })).toBeUndefined();
+    expect(await resolveReelVp9({ product_type: "clips" })).toBeUndefined();
   });
 
-  it.each([null, undefined, "reel", 7])("returns nothing for a non-object item (%j)", (item) => {
+  it.each([null, undefined, "reel", 7])("returns nothing for a non-object item (%j)", async (item) => {
     setPath("/reel/DAbc123/");
-    expect(resolveReelVp9(item)).toBeUndefined();
+    expect(await resolveReelVp9(item)).toBeUndefined();
   });
 });

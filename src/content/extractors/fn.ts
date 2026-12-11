@@ -29,13 +29,12 @@ const mediaInfoCache: Map<string, Record<string, unknown>> = new Map();
 const mediaIdCache: Map<string, string> = new Map();
 
 export function findAppId(): string | null {
-  const appIdPattern = /"X-IG-App-ID":"([\d]+)"/;
+  const appIdPattern = /"(?:X-IG-App-ID|APP_ID)":"([\d]+)"/;
   const bodyScripts: NodeListOf<HTMLScriptElement> = document.querySelectorAll("body > script");
   for (let i = 0; i < bodyScripts.length; ++i) {
     const match = bodyScripts[i].text.match(appIdPattern);
     if (match) return match[1];
   }
-  console.warn("[igdl] cannot find X-IG-App-ID");
   return null;
 }
 
@@ -115,7 +114,10 @@ export async function getDataFromAPI(
 ): Promise<Record<string, unknown> | null> {
   try {
     const appId = findAppId();
-    if (!appId) return null;
+    if (!appId) {
+      console.warn("[igdl] cannot find X-IG-App-ID");
+      return null;
+    }
     const postId = knownPostId ?? findPostId(articleNode);
     if (!postId) return null;
     const mediaId = await findMediaId(postId, knownPostId !== undefined);
@@ -147,6 +149,34 @@ export async function getDataFromAPI(
     console.warn("[igdl] getDataFromAPI error", err);
     return null;
   }
+}
+
+/** Get the desktop media data for a reel shortcode. */
+export async function getDesktopMediaInfo(
+  shortcode: string,
+  signal: AbortSignal,
+): Promise<Record<string, unknown> | null> {
+  if (!/^[A-Za-z0-9_-]{1,11}$/.test(shortcode)) return null;
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let mediaId = 0n;
+  for (const char of shortcode) {
+    mediaId = mediaId * 64n + BigInt(alphabet.indexOf(char));
+  }
+
+  // The igdl=vp9 parameter identifies this request to the desktop User-Agent rule.
+  const url = `https://www.instagram.com/api/v1/media/${mediaId}/info/?igdl=vp9`;
+  const response = await fetch(url, {
+    credentials: "include",
+    headers: {
+      Accept: "*/*",
+      "X-IG-App-ID": findAppId() ?? "936619743392459",
+      "X-Requested-With": "XMLHttpRequest",
+    },
+    signal,
+  });
+  if (!response.ok) return null;
+  const data: { items?: Record<string, unknown>[] } | null = await response.json();
+  return data?.items?.[0] ?? null;
 }
 
 /**

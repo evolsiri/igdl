@@ -1,3 +1,4 @@
+// @vitest-environment-options { "url": "https://www.instagram.com/" }
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { dismissLookup } = vi.hoisted(() => ({ dismissLookup: vi.fn() }));
@@ -12,9 +13,9 @@ vi.mock("../../extractors/fn", async () => {
   const actual = await vi.importActual<typeof import("../../extractors/fn")>("../../extractors/fn");
   return {
     fetchHtml: vi.fn(async () => []),
+    getDesktopMediaInfo: actual.getDesktopMediaInfo,
     // The real one: which reel a click means is read from the URL.
     findPostId: actual.findPostId,
-    getDataFromAPI: vi.fn(async () => null),
     getUrlFromInfoApi: vi.fn(async () => null),
     openInNewTab: vi.fn(() => undefined),
   };
@@ -29,10 +30,11 @@ vi.mock("../../extractors/storage", () => ({
 
 import { reelsOnClicked } from "../reels";
 import { downloadViaFlow, reportVp9Lookup } from "../../downloadBridge";
-import { fetchHtml, getDataFromAPI, getUrlFromInfoApi, openInNewTab } from "../../extractors/fn";
+import { fetchHtml, getUrlFromInfoApi, openInNewTab } from "../../extractors/fn";
 import { storageCache } from "../../extractors/storage";
 
 const STANDARD_URL = "https://cdn.example.com/standard-720p.mp4";
+const DESKTOP_INFO_URL = "https://www.instagram.com/api/v1/media/37237045/info/?igdl=vp9";
 const VP9 = {
   videoUrl: "https://scontent-lax3-1.cdninstagram.com/o1/v/t16/vp9-1080p.mp4",
   audioUrl: "https://scontent-lax3-1.cdninstagram.com/o1/v/t16/aac.mp4",
@@ -86,6 +88,7 @@ function reelMedia(extra: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   window.history.replaceState({}, "", "/reels/CODE1/");
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ items: [] }));
 });
 
 afterEach(() => {
@@ -105,7 +108,7 @@ describe("reelsOnClicked — VP9 setting off (default)", () => {
       expect.objectContaining({ url: STANDARD_URL, username: "alice", type: "reel", vp9: undefined }),
       false,
     );
-    expect(getDataFromAPI).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
     expect(reportVp9Lookup).not.toHaveBeenCalled();
   });
 
@@ -158,31 +161,28 @@ describe("reelsOnClicked — VP9 setting on", () => {
       expect.objectContaining({ url: STANDARD_URL, type: "reel", vp9: VP9 }),
       false,
     );
-    expect(getDataFromAPI).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
     expect(reportVp9Lookup).not.toHaveBeenCalled();
   });
 
-  it("looks the manifest up through the info API, by the reel's own shortcode, when the page JSON doesn't carry one", async () => {
+  it("gets the desktop manifest when the page has no manifest", async () => {
     embedReel(reelMedia());
-    vi.mocked(getDataFromAPI).mockResolvedValueOnce({
-      code: "CODE1",
-      product_type: "clips",
-      video_dash_manifest: MANIFEST,
-    });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      items: [reelMedia({ video_dash_manifest: MANIFEST })],
+    }));
 
     await reelsOnClicked(button(), false);
 
-    expect(getDataFromAPI).toHaveBeenCalledTimes(1);
-    expect(getDataFromAPI).toHaveBeenCalledWith(null, "CODE1");
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(DESKTOP_INFO_URL, expect.any(Object));
     expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({ vp9: VP9 }), false);
   });
 
   it("keeps a loading toast up for exactly as long as that lookup runs", async () => {
     embedReel(reelMedia());
     let dismissedDuringLookup = true;
-    vi.mocked(getDataFromAPI).mockImplementationOnce(async () => {
+    vi.mocked(fetch).mockImplementationOnce(async () => {
       dismissedDuringLookup = dismissLookup.mock.calls.length > 0;
-      return { code: "CODE1", product_type: "clips", video_dash_manifest: MANIFEST };
+      return Response.json({ items: [reelMedia({ video_dash_manifest: MANIFEST })] });
     });
     let dismissedBeforeDownload = false;
     vi.mocked(downloadViaFlow).mockImplementationOnce(async () => {
@@ -205,16 +205,14 @@ describe("reelsOnClicked — VP9 setting on", () => {
       window.history.replaceState({}, "", "/reels/CODE2/");
       return [] as unknown as NodeListOf<HTMLScriptElement>;
     });
-    vi.mocked(getDataFromAPI).mockResolvedValueOnce({
-      code: "CODE1",
-      product_type: "clips",
-      video_dash_manifest: MANIFEST,
-    });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      items: [reelMedia({ video_dash_manifest: MANIFEST })],
+    }));
 
     await reelsOnClicked(button(), false);
 
     expect(window.location.pathname).toBe("/reels/CODE2/");
-    expect(getDataFromAPI).toHaveBeenCalledWith(null, "CODE1");
+    expect(fetch).toHaveBeenCalledWith(DESKTOP_INFO_URL, expect.any(Object));
     expect(downloadViaFlow).toHaveBeenCalledWith(
       expect.objectContaining({ url: STANDARD_URL, username: "alice", vp9: VP9 }),
       false,
@@ -224,11 +222,9 @@ describe("reelsOnClicked — VP9 setting on", () => {
   it("drops the VP9 rendition when the lookup answers with a different reel", async () => {
     embedReel(reelMedia());
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    vi.mocked(getDataFromAPI).mockResolvedValueOnce({
-      code: "CODE2",
-      product_type: "clips",
-      video_dash_manifest: MANIFEST,
-    });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      items: [reelMedia({ code: "CODE2", video_dash_manifest: MANIFEST })],
+    }));
 
     await reelsOnClicked(button(), false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("VP9 lookup answered with another post"));
@@ -245,7 +241,10 @@ describe("reelsOnClicked — VP9 setting on", () => {
     vi.useFakeTimers();
     try {
       embedReel(reelMedia());
-      vi.mocked(getDataFromAPI).mockReturnValueOnce(new Promise(() => undefined));
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      vi.mocked(fetch).mockImplementationOnce(async (_, init) => new Promise((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      }));
 
       const clicked = reelsOnClicked(button(), false);
       await vi.advanceTimersByTimeAsync(4000);
@@ -284,6 +283,27 @@ describe("reelsOnClicked — VP9 setting on", () => {
     );
   });
 
+  it("requests the desktop manifest when the page manifest has only H.264", async () => {
+    embedReel(reelMedia({ video_dash_manifest: MANIFEST.replace("vp09.00.40.08", "avc1.640028") }));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      items: [reelMedia({ video_dash_manifest: MANIFEST })],
+    }));
+
+    await reelsOnClicked(button(), false);
+
+    expect(fetch).toHaveBeenCalledWith(
+      DESKTOP_INFO_URL,
+      expect.objectContaining({
+        credentials: "include",
+        headers: expect.objectContaining({ "X-IG-App-ID": "936619743392459" }),
+      }),
+    );
+    expect(downloadViaFlow).toHaveBeenCalledWith(
+      expect.objectContaining({ url: STANDARD_URL, username: "alice", id: "standard-720p", vp9: VP9 }),
+      false,
+    );
+  });
+
   it("uses the VP9 rendition on a right-click Save As too", async () => {
     embedReel(reelMedia({ video_dash_manifest: MANIFEST }));
 
@@ -298,7 +318,7 @@ describe("reelsOnClicked — VP9 setting on", () => {
     await reelsOnClicked(button("newtab-btn"), false);
 
     expect(openInNewTab).toHaveBeenCalledWith(STANDARD_URL);
-    expect(getDataFromAPI).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
     expect(downloadViaFlow).not.toHaveBeenCalled();
   });
 

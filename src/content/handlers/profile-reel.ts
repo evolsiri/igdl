@@ -135,7 +135,7 @@ export async function handleProfileReel(target: HTMLAnchorElement, saveAs = fals
           datetime: postTime ? dayjs(postTime as string | number) : undefined,
           id: getMediaName(url),
           type: "reel",
-          vp9: resolveReelVp9(res),
+          vp9: await resolveReelVp9(res),
         },
         saveAs,
       );
