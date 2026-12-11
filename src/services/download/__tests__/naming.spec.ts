@@ -73,6 +73,16 @@ describe("buildFilename", () => {
     expect(buildFilename(makeResource({ type: "reel" }), settings, FIXED)).toBe("reel-ABC.jpg");
   });
 
+  it("uses the ID alone for VP9 when the template contains only the ID", () => {
+    const reel = makeResource({ vp9: { videoUrl: "v.mp4" }, extension: "mp4" });
+    expect(buildFilename(reel, makeSettings({ filenameTemplate: "{id}" }))).toBe("ABC.mp4");
+  });
+
+  it("keeps the username in the position specified by the reel template", () => {
+    const reel = makeResource({ type: "reel", extension: "mp4" });
+    expect(buildFilename(reel, makeSettings({ filenameTemplate: "{id}-{username}" }))).toBe("ABC-alice.mp4");
+  });
+
   it("sanitizes illegal filename characters", () => {
     const settings = makeSettings({ filenameTemplate: "{username}" });
     const filename = buildFilename(makeResource({ username: "a/b:c" }), settings, FIXED);

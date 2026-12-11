@@ -4,6 +4,10 @@ Turns a DASH rendition — a video-only stream plus an audio-only stream — int
 
 "Remux" means the streams are **copied, not re-encoded**. Every video frame and audio packet lands in the output bit-for-bit; only the container bookkeeping is rebuilt. That keeps the rendition's exact quality and makes the work cheap: the time goes into downloading the two streams, not into combining them.
 
+## H.264 conversion
+
+When both reel settings are on, `buildH264()` reads the remuxed MP4. It uses Mediabunny and the browser encoder to produce an H.264 MP4 at the source resolution. Firefox runs the encoder in the background page. Chrome runs it in an offscreen document. The MP4 writer checks each write against the 128 MiB output limit before it grows the output buffer. This limits memory use while the source MP4 and decoded frames are also in memory. If a track cannot be converted or the output exceeds the limit, the download handler uses the standard video.
+
 ## Public API
 
 ```ts

@@ -112,6 +112,7 @@ export function pickVp9Rendition(manifest: unknown, options: PickOptions = {}): 
  */
 export async function resolveReelVp9(item: unknown, clickedCode?: string): Promise<DashRendition | undefined> {
   if (!storageCache.canonical.preferVp9Reels) return undefined;
+  if (item == null && clickedCode) item = {};
   if (typeof item !== "object" || item === null) return undefined;
   const media = item as {
     product_type?: unknown;
@@ -124,8 +125,7 @@ export async function resolveReelVp9(item: unknown, clickedCode?: string): Promi
   // show up in the home feed and in post dialogs. A payload that omits the
   // field counts as a reel on a reel page. Any other type — a carousel item, a
   // classic feed video — is not one, wherever it is shown.
-  const isReel =
-    media.product_type === "clips" ||
+  const isReel = media.product_type === "clips" ||
     (media.product_type == null && (clickedCode !== undefined || isReelRoute(window.location.pathname)));
   if (!isReel) return undefined;
   const code = typeof media.code === "string" ? media.code : clickedCode;
@@ -138,14 +138,15 @@ export async function resolveReelVp9(item: unknown, clickedCode?: string): Promi
       allowSilent: media.has_audio === false,
     });
     if (rendition) return rendition;
-    if (!code || !Array.isArray(media.video_versions) || !media.video_versions.length) return undefined;
+    const hasStandardVideo = Array.isArray(media.video_versions) && media.video_versions.length > 0;
+    if (!code || (!clickedCode && !hasStandardVideo)) return undefined;
 
     const dismiss = reportVp9Lookup();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), VP9_LOOKUP_TIMEOUT_MS);
     try {
       const desktop = await getDesktopMediaInfo(code, controller.signal);
-      if (!desktop) return undefined;
+      if (!desktop || (desktop.product_type != null && desktop.product_type !== "clips")) return undefined;
       if (desktop.code !== code) {
         console.warn("[igdl] VP9 lookup answered with another post; using the standard video");
         return undefined;

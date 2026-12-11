@@ -34,6 +34,7 @@ async function wire({ preferVp9Reels = true } = {}) {
   };
   const deps = {
     settings: createSettingsService({ storage }),
+    buildH264: vi.fn(),
     mediaCache: createMediaCacheService({ storage }),
     remux,
   };

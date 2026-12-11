@@ -38,6 +38,13 @@ describe("findPostId", () => {
     expect(findPostId(document.querySelector("article"))).toBe("CODE1");
   });
 
+  it("uses the feed article's timestamp permalink when its caption links to another post", () => {
+    document.body.innerHTML = `<article>
+      <a href="/p/OTHER/">Related post</a><a href="/alice/reel/CODE1/"><time>2h</time></a>
+    </article>`;
+    expect(findPostId(document.querySelector("article"))).toBe("CODE1");
+  });
+
   it("falls back to the first /p/ link inside the article elsewhere", () => {
     setPath("/");
     document.body.innerHTML = '<article><a href="/alice/">alice</a><a href="/p/POST9/">2h</a></article>';

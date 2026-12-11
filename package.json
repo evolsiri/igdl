@@ -33,6 +33,7 @@
     "@tailwindcss/vite": "^4.2.2",
     "dayjs": "^1.11.20",
     "fflate": "^0.8.2",
+    "mediabunny": "1.66.7",
     "preact": "^10.29.1",
     "tailwindcss": "^4.2.2"
   },

@@ -127,7 +127,7 @@ async function startFlow(params: DownloadParams, saveAs: boolean): Promise<void>
     const deps = getFlowDeps();
     const result = await queueResource(resource, deps, { saveAs: true });
     if (!result.ok) deps.toast.failure(`Download failed: ${result.error}`);
-    else if (result.usedVp9 === false) deps.toast.info(vp9FallbackMessage(username));
+    else if (result.usedVp9 === false) deps.toast.info(vp9FallbackMessage(username, result.convertedToH264));
     return;
   }
   await handleDownloadClick([resource], getFlowDeps());

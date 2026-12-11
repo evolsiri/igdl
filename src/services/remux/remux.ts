@@ -8,7 +8,7 @@ import { remuxToMp4 } from "./mp4";
  * worker) its base64 data URL all live in memory at once, and that data URL
  * has to fit in one extension-API message.
  */
-const DEFAULT_MAX_BYTES = 128 * 1024 * 1024;
+export const DEFAULT_MAX_BYTES = 128 * 1024 * 1024;
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 

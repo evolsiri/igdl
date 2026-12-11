@@ -195,6 +195,20 @@ export function DownloadsCard({ settings, onPatch }: DownloadsCardProps) {
       ),
     },
     {
+      key: "convertVp9ToH264",
+      tokens: "convert vp9 reels to h.264 h264 avc mp4 video codec",
+      render: () => (
+        <Toggle
+          label="Convert VP9 reels to H.264"
+          description="Requires VP9 downloads. Saves an H.264 MP4 at the VP9 source resolution. Conversion takes longer."
+          disabled={!settings.preferVp9Reels}
+          checked={settings.preferVp9Reels && settings.convertVp9ToH264}
+          onChange={(v) => onPatch({ convertVp9ToH264: v })}
+          resetValue={SETTINGS_DEFAULTS.convertVp9ToH264}
+        />
+      ),
+    },
+    {
       key: "showOpenInNewTabIcon",
       tokens: "show open in new tab icon link out",
       render: () => (

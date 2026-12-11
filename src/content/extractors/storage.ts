@@ -72,6 +72,7 @@ class StorageCache {
       enableVideoControls: true,
       enableExploreVideoClickthrough: false,
       preferVp9Reels: false,
+      convertVp9ToH264: false,
       profileDirectories: [],
       profileDirectoriesSort: { key: "addedAt", direction: "desc" },
       neverAskProfiles: [],

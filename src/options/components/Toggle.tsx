@@ -5,6 +5,7 @@ import { ResetButton } from "./ResetButton";
 export interface ToggleProps {
   label: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
   description?: string;
   id?: string;
@@ -22,6 +23,7 @@ export interface ToggleProps {
 export function Toggle({
   label,
   checked,
+  disabled = false,
   onChange,
   description,
   id,
@@ -42,13 +44,14 @@ export function Toggle({
           <input
             id={inputId}
             type="checkbox"
+            disabled={disabled}
             checked={checked}
             onChange={(e) => onChange((e.currentTarget as HTMLInputElement).checked)}
             aria-describedby={descriptionId}
             data-testid={testId}
             class="peer sr-only"
           />
-          <span class="absolute inset-0 bg-border transition-colors duration-200 peer-checked:bg-accent peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent" />
+          <span class="absolute inset-0 bg-border transition-colors duration-200 peer-checked:bg-accent peer-disabled:opacity-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent" />
           <span class="absolute top-0.5 left-0.5 w-5 h-5 bg-bg shadow-sm transition-transform duration-200 ease-out peer-checked:translate-x-4" />
         </label>
         <div class="flex-1 min-w-0">
@@ -70,6 +73,7 @@ export function Toggle({
       </div>
       {resetValue !== undefined && (
         <ResetButton
+          disabled={disabled}
           onClick={() => onChange(resetValue)}
           title={`Reset to default: ${resetValue ? "on" : "off"}`}
         />

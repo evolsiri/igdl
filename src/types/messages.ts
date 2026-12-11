@@ -1,4 +1,4 @@
-import type { MediaResource } from "./instagram";
+import type { DashRendition, MediaResource } from "./instagram";
 
 /**
  * Discriminated union of every cross-context message carried over
@@ -13,6 +13,12 @@ export type Message =
   | { type: "DOWNLOAD_ZIP"; dataUrl: string; filename: string; saveAs?: boolean }
   | { type: "OPEN_URL"; url: string }
   | { type: "XHR_SNAPSHOT"; endpoint: string; body: unknown };
+
+/** Request from the Chrome service worker to the extension's offscreen document. */
+export interface H264Request {
+  type: "BUILD_H264";
+  rendition: DashRendition;
+}
 
 export type MessageResponse<T = unknown> =
   | { ok: true; data: T }
@@ -31,12 +37,10 @@ export type MessageResponse<T = unknown> =
 /** Success payload of `DOWNLOAD_MEDIA`. */
 export interface DownloadMediaResult {
   downloadId: number;
-  /**
-   * Set only when the resource carried a `vp9` rendition: `true` when the
-   * remuxed VP9 file was downloaded, `false` when the remux failed and the
-   * standard video (`resource.url`) was downloaded instead.
-   */
+  /** True if the download used the VP9 source. False if it used the standard video after a failure. */
   usedVp9?: boolean;
+  /** Result of a requested H.264 conversion. */
+  convertedToH264?: boolean;
 }
 
 /** Payload shape posted by the page-context xhr.ts via window.postMessage. */

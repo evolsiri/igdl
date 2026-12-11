@@ -20,6 +20,7 @@ function setup() {
     remux,
     deps: {
       settings: createSettingsService({ storage }),
+      buildH264: vi.fn(),
       mediaCache: createMediaCacheService({ storage }),
       remux,
     },
@@ -248,6 +249,16 @@ describe("handleDownloadMedia", () => {
 });
 
 describe("handleDownloadMedia — VP9 rendition", () => {
+  it("downloads the H.264 conversion when both settings are enabled", async () => {
+    const { deps } = await setupWithVp9();
+    const buildH264 = vi.fn(async () => new Blob(["avc"], { type: "video/mp4" }));
+    await deps.settings.patch({ convertVp9ToH264: true });
+    const result = await handleDownloadMedia(reelMessage(), { ...deps, buildH264 });
+    expect(buildH264).toHaveBeenCalledWith(VP9);
+    expect(result).toEqual({ ok: true, data: { downloadId: 77, usedVp9: true, convertedToH264: true } });
+    expect(chrome.downloads.download).toHaveBeenCalledWith(expect.objectContaining({ url: "data:video/mp4;base64,YXZj" }));
+  });
+
   it("downloads the remuxed file instead of resource.url and reports usedVp9: true", async () => {
     const { deps, remux } = await setupWithVp9();
 

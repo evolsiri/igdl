@@ -57,6 +57,9 @@ const entries = [
 ];
 if (TARGET === "firefox") {
   entries.push({ name: "loader", input: "src/content/loader.ts", format: "iife" });
+} else {
+  entries.push({ name: "offscreen", input: "src/background/offscreen-h264.ts", format: "iife" });
+  fs.copyFileSync(path.join(root, "src/background/offscreen-h264.html"), path.join(OUT, "offscreen-h264.html"));
 }
 
 for (const entry of entries) {
@@ -87,6 +90,12 @@ const manifestSrc = path.join(root, "src/manifest", `${TARGET}.manifest.json`);
 const manifest = JSON.parse(fs.readFileSync(manifestSrc, "utf-8"));
 manifest.version = pkg.version;
 fs.writeFileSync(path.join(OUT, "manifest.json"), JSON.stringify(manifest, null, 2));
+
+const mediaLicense = fs.readFileSync(path.join(root, "node_modules/mediabunny/LICENSE"), "utf8");
+fs.writeFileSync(path.join(OUT, "mediabunny-LICENSE.txt"),
+  `Mediabunny source: https://unpkg.com/mediabunny@${pkg.dependencies.mediabunny}/src/
+
+${mediaLicense}`);
 
 // ─── Public assets (favicon, icons, etc.) ───────────────────────────────────
 const publicDir = path.join(root, "public");

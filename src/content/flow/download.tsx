@@ -136,7 +136,8 @@ export async function queueResource(
  * @example
  * deps.toast.info(vp9FallbackMessage("alice")); // "Downloaded @alice in standard quality — VP9 failed"
  */
-export function vp9FallbackMessage(username: string): string {
+export function vp9FallbackMessage(username: string, convertedToH264?: boolean): string {
+  if (convertedToH264 === false) return `Downloaded @${username} in standard quality — H.264 preparation failed`;
   return `Downloaded @${username} in standard quality — VP9 failed`;
 }
 
@@ -150,10 +151,12 @@ async function downloadAll(
   let firstError = "";
   // Only reels carry a VP9 rendition, and a reel is always a single resource.
   let usedVp9: boolean | undefined;
+  let convertedToH264: boolean | undefined;
   for (const resource of resources) {
     const result = await queueResource(resource, deps, options.saveAs ? { saveAs: true } : undefined);
     if (result.ok) {
       successes += 1;
+      convertedToH264 = result.convertedToH264 ?? convertedToH264;
       usedVp9 = result.usedVp9 ?? usedVp9;
     } else if (isUserCanceled(result.error)) {
       canceled += 1;
@@ -175,13 +178,17 @@ async function downloadAll(
     return;
   }
   if (usedVp9 === false) {
-    deps.toast.info(vp9FallbackMessage(username));
+    deps.toast.info(vp9FallbackMessage(username, convertedToH264));
     return;
   }
   if (resources.length > 1) {
     // Fewer than all can have succeeded: the rest were canceled in Save As.
     const noun = successes === 1 ? "item" : "items";
     deps.toast.success(`Downloaded ${successes} ${noun} from @${username}`);
+    return;
+  }
+  if (convertedToH264) {
+    deps.toast.success(`Downloaded @${username} in H.264`);
     return;
   }
   deps.toast.success(usedVp9 ? `Downloaded @${username} in VP9` : `Downloaded @${username}`);
