@@ -143,6 +143,8 @@ body {
 .filename-overlay, .filename-input { width: 100%; padding-block: .6rem; font: .875rem/1.5 monospace; white-space: pre; }
 .filename-overlay { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .filename-input { position: relative; background: transparent; color: transparent; caret-color: var(--color-fg); }
+.filename-field:focus-within { outline: 2px solid var(--color-focus-ring); outline-offset: -2px; }
+.filename-input:focus { outline: none; }
 .filename-input::placeholder { color: var(--color-muted); }
 .filename-known { text-decoration: underline; text-decoration-color: var(--color-muted); text-underline-offset: 3px; }
 .filename-option::before { content: ""; width: .5rem; height: .5rem; background: var(--token-color); }

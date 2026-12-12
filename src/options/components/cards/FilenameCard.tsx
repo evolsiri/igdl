@@ -122,7 +122,7 @@ export function FilenameCard({ settings, onPatch }: Props) {
   return <Card id="filename" title="Filename" subtitle="Customize how downloaded files are named." collapsible>
     <label for="filename-pattern" class="block mb-1 text-sm font-semibold">Naming pattern</label>
     <div class="relative">
-      <div class="flex items-center border border-border bg-bg focus-within:border-fg">
+      <div class="filename-field flex items-center border border-border bg-bg">
         <span aria-hidden="true" class="px-3 text-muted">✎</span>
         <div class="relative min-w-0 grow">
           <div ref={overlay} aria-hidden="true" class="filename-overlay">
@@ -182,7 +182,7 @@ export function FilenameCard({ settings, onPatch }: Props) {
     <p class="text-xs text-muted my-2">Click to insert at the cursor. Right-click to lock or unlock the automatic separator.</p>
     <div class="mt-4 border border-border bg-bg px-3 py-2">
       <span class="filename-label">Preview</span>
-      <output class="block font-mono text-sm break-all" aria-live="polite">{preview}</output>
+      <output class="block [contain:inline-size] font-mono text-sm break-all" aria-live="polite">{preview}</output>
       {invalid && <p class="text-xs text-muted">Unknown tokens are omitted from the filename.</p>}
       {!pattern.trim() && <p class="text-xs text-muted">An empty pattern uses the original filename.</p>}
     </div>
