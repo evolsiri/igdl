@@ -6,7 +6,10 @@ vi.mock("../../downloadBridge", () => ({
   reportLoading: vi.fn(() => vi.fn()),
 }));
 
-vi.mock("../../extractors/fn", () => ({
+vi.mock("../../extractors/fn", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../extractors/fn")>(),
+  fetchStoryReel: vi.fn(async () => null),
+  getStoryMediaInfo: vi.fn(async () => null),
   getUrlFromInfoApi: vi.fn(async () => null),
   openInNewTab: vi.fn(() => undefined),
 }));
@@ -19,9 +22,9 @@ vi.mock("../../extractors/storage", () => ({
   },
 }));
 
-import { storyOnClicked, __setRetryTimingsForTesting } from "../stories";
+import { cacheStoryResponse, storyOnClicked, __setRetryTimingsForTesting } from "../stories";
 import { downloadViaFlow, reportFailure, reportLoading } from "../../downloadBridge";
-import { openInNewTab } from "../../extractors/fn";
+import { fetchStoryReel, getStoryMediaInfo, openInNewTab } from "../../extractors/fn";
 import { storageCache } from "../../extractors/storage";
 
 function setPathname(pathname: string) {
@@ -33,6 +36,9 @@ function setPathname(pathname: string) {
 }
 
 beforeEach(() => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 360, 640),
+  );
   // Single attempt, no delay — tests finish instantly.
   __setRetryTimingsForTesting(1, 0);
 });
@@ -260,7 +266,7 @@ describe("storyOnClicked — blob: URL conversion (Instagram MSE/HLS)", () => {
     );
   });
 
-  it("does NOT convert a blob URL on the open-in-new-tab path (non-download-btn click)", async () => {
+  it("reports unavailable media when only a playback blob exists", async () => {
     setPathname("/stories/henry/");
 
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -283,11 +289,10 @@ describe("storyOnClicked — blob: URL conversion (Instagram MSE/HLS)", () => {
 
     await storyOnClicked(button, false);
 
-    // No conversion happened, no download dispatched, original blob URL
-    // forwarded to openInNewTab.
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(downloadViaFlow).not.toHaveBeenCalled();
-    expect(openInNewTab).toHaveBeenCalledWith("blob:https://www.instagram.com/preview-blob");
+    expect(openInNewTab).not.toHaveBeenCalled();
+    expect(reportFailure).toHaveBeenCalled();
 
     fetchSpy.mockRestore();
   });
@@ -329,7 +334,7 @@ describe("storyOnClicked — Tier B (xdt_api__v1__feed__reels_media SSR)", () =>
 
     installSsrScript([
       {
-        id: "highlight:reel-1",
+        id: "reel-1",
         user: { username: "alice" },
         items: [
           {
@@ -374,7 +379,7 @@ describe("storyOnClicked — Tier B (xdt_api__v1__feed__reels_media SSR)", () =>
         url: "https://cdn.example.com/right.mp4",
         username: "alice",
         type: "story",
-        id: "highlight:reel-1",
+        id: "reel-1",
       }),
       false,
     );
@@ -387,7 +392,7 @@ describe("storyOnClicked — Tier B (xdt_api__v1__feed__reels_media SSR)", () =>
 
     installSsrScript([
       {
-        id: "highlight:reel-2",
+        id: "reel-2",
         user: { username: "bob" },
         items: [
           {
@@ -454,7 +459,7 @@ describe("storyOnClicked — Tier B (xdt_api__v1__feed__reels_media SSR)", () =>
     // SSR has 1 item, but DOM shows 3 dots — stale SSR.
     installSsrScript([
       {
-        id: "highlight:reel-3",
+        id: "reel-3",
         user: { username: "carol" },
         items: [
           {
@@ -507,7 +512,7 @@ describe("storyOnClicked — Tier B (xdt_api__v1__feed__reels_media SSR)", () =>
     const past = Math.floor(Date.now() / 1000) - 3600; // expired
     installSsrScript([
       {
-        id: "highlight:reel-4",
+        id: "reel-4",
         user: { username: "dave" },
         items: [
           {
@@ -636,9 +641,10 @@ describe("storyOnClicked — Tier A polling retry (race recovery)", () => {
 
     await storyOnClicked(button, false);
 
-    // No polling on the preview path — open with the original URL immediately.
+    // A preview has no download toast.
     expect(reportLoading).not.toHaveBeenCalled();
-    expect(openInNewTab).toHaveBeenCalledWith("blob:https://www.instagram.com/preview-blob");
+    expect(openInNewTab).not.toHaveBeenCalled();
+    expect(reportFailure).toHaveBeenCalled();
   });
 });
 
@@ -664,4 +670,172 @@ describe("storyOnClicked — silent-exit replacements", () => {
       expect.stringContaining("media not ready"),
     );
   });
+});
+
+describe("story selection", () => {
+  it.each(["download-btn", "view-btn"])("resolves the playing video by poster for %s", async (action) => {
+    setPathname("/stories/alice/");
+    document.body.innerHTML = `<section><a class="${action}"></a>
+      <video src="blob:player" poster="https://cdn.example.com/two.jpg?old"></video>
+      <img decoding="sync" src="https://cdn.example.com/preview.jpg"></section>`;
+    vi.mocked(fetchStoryReel).mockResolvedValueOnce({
+      id: "22", user: { username: "alice" },
+      items: ["one", "two"].map((name) => ({
+        image_versions2: { candidates: [{ url: `https://cdn.example.com/${name}.jpg?signed` }] },
+        video_versions: [{ url: `https://cdn.example.com/${name}.mp4` }],
+      })),
+    });
+    await storyOnClicked(document.querySelector("a")!);
+    const url = "https://cdn.example.com/two.mp4";
+    if (action === "view-btn") expect(openInNewTab).toHaveBeenCalledWith(url);
+    else expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({ url }), false);
+  });
+
+  it("resolves the ID at click time even when the viewer has no media element", async () => {
+    setPathname("/stories/alice/123/");
+    const button = document.createElement("a");
+    const url = "https://cdn.example.com/123.mp4";
+    vi.mocked(getStoryMediaInfo).mockResolvedValueOnce({ pk: "123", video_versions: [{ url }] });
+    await storyOnClicked(button, true);
+    expect(getStoryMediaInfo).toHaveBeenCalledWith("123");
+    expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({ url }), true);
+  });
+
+  it("matches composite story IDs in server-rendered data", async () => {
+    setPathname("/stories/alice/123/");
+    const url = "https://cdn.example.com/selected.jpg";
+    installSsrScript([{ id: "22", user: { username: "alice" },
+      items: [{ id: "123_22", image_versions2: { candidates: [{ url }] } }] }]);
+    await storyOnClicked(document.createElement("a"));
+    expect(openInNewTab).toHaveBeenCalledWith(url);
+  });
+
+  it("does not guess the first of several items when the viewer has no selection signal", async () => {
+    setPathname("/stories/alice/");
+    installSsrScript([{ id: "22", user: { username: "alice" }, items: ["a", "b"].map(id => ({
+      pk: id, image_versions2: { candidates: [{ url: `https://cdn.example.com/${id}.jpg` }] },
+    })) }]);
+    await storyOnClicked(document.createElement("a"));
+    expect(openInNewTab).not.toHaveBeenCalled();
+    expect(reportFailure).toHaveBeenCalled();
+  });
+});
+
+it("uses the story list from an intercepted response after navigating inside Instagram", async () => {
+  setPathname("/stories/alice/123/");
+  const url = "https://cdn.example.com/captured.mp4";
+  cacheStoryResponse("/graphql/query", { data: { xdt_api__v1__feed__reels_media__connection: {
+    edges: [{ node: { id: "42", user: { username: "alice" }, items: [{ id: "123_42", video_versions: [{ url }] }] } }],
+  } } });
+  await storyOnClicked(document.createElement("a"));
+  expect(openInNewTab).toHaveBeenCalledWith(url);
+  expect(fetchStoryReel).not.toHaveBeenCalled();
+});
+
+it("opens the visible story photo when an offscreen video and avatar are preloaded", async () => {
+  setPathname("/stories/alice/");
+  document.body.innerHTML = `<section><a></a><video src="https://cdn.example.com/next.mp4"></video>
+    <img src="https://cdn.example.com/avatar.jpg"><img src="https://cdn.example.com/photo.jpg"></section>`;
+  Object.defineProperty(document.querySelector("video"), "getBoundingClientRect", { value: () => new DOMRect(-900, 0, 360, 640) });
+  Object.defineProperty(document.querySelector("img"), "getBoundingClientRect", { value: () => new DOMRect(0, 0, 32, 32) });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledWith("https://cdn.example.com/photo.jpg");
+});
+
+it("uses the current photo when the cache contains an older single story", async () => {
+  setPathname("/stories/alice/");
+  installSsrScript([{ id: "22", user: { username: "alice" }, items: [
+    { pk: "1", image_versions2: { candidates: [{ url: "https://cdn.example.com/old.jpg" }] } },
+  ] }]);
+  document.body.innerHTML += '<section><a></a><img src="https://cdn.example.com/current.jpg"></section>';
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledWith("https://cdn.example.com/current.jpg");
+});
+
+it("opens the full-size photo when the next story has a smaller video preview", async () => {
+  setPathname("/stories/alice/");
+  document.body.innerHTML = `<section><a></a><video src="https://cdn.example.com/next.mp4"></video>
+    <img src="https://cdn.example.com/photo.jpg"></section>`;
+  Object.defineProperty(document.querySelector("video"), "getBoundingClientRect", { value: () => new DOMRect(400, 100, 120, 200) });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledWith("https://cdn.example.com/photo.jpg");
+});
+
+it.each([
+  { scales: [1, 0.4, 0], selected: "two" },
+  { scales: [1, 0, 0], selected: "two" },
+  { scales: [0, 0, 0], selected: "one" },
+  { scales: [1, 1, 1], selected: "three" },
+])("opens $selected when the progress bars show $scales", async ({ scales, selected }) => {
+  setPathname("/stories/alice/");
+  installSsrScript([{ id: "22", user: { username: "alice" }, items: ["one", "two", "three"].map(id =>
+    ({ pk: id, video_versions: [{ url: `https://cdn.example.com/${id}.mp4` }] })) }]);
+  document.body.insertAdjacentHTML("beforeend", `<section><div>${scales.map(scale =>
+    `<div><div style="transform:scaleX(${scale})"></div></div>`).join("")}</div><a></a></section>`);
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledWith(`https://cdn.example.com/${selected}.mp4`);
+});
+
+it("resolves an explicit story ID from the account list before using a stale viewer URL", async () => {
+  setPathname("/stories/alice/123/");
+  document.body.innerHTML = '<section><a></a><video src="https://cdn.example.com/previous.mp4"></video></section>';
+  const url = "https://cdn.example.com/requested.mp4";
+  vi.mocked(fetchStoryReel).mockResolvedValueOnce({
+    id: "42", user: { username: "alice" }, items: [{ id: "123_42", video_versions: [{ url }] }],
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledWith(url);
+});
+
+it.each([-359, 359])("ignores a neighboring video with one visible pixel at x=%i", async (left) => {
+  setPathname("/stories/alice/");
+  document.body.innerHTML = `<section><a></a><video src="https://cdn.example.com/neighbor.mp4"></video>
+    <img src="https://cdn.example.com/selected.jpg"></section>`;
+  Object.defineProperty(document.querySelector("video"), "getBoundingClientRect", {
+    value: () => new DOMRect(left, 0, 360, 640),
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledExactlyOnceWith("https://cdn.example.com/selected.jpg");
+});
+
+it("uses the clicked story ID when a page response arrives during the account lookup", async () => {
+  setPathname("/stories/alice/123/");
+  document.body.innerHTML = '<section><a></a><video src="https://cdn.example.com/previous.mp4"></video></section>';
+  const url = "https://cdn.example.com/selected.mp4";
+  vi.mocked(fetchStoryReel).mockImplementationOnce(async () => {
+    cacheStoryResponse("/api/v1/feed/reels_media/", { reels_media: [{
+      id: "42", user: { username: "alice" }, items: [{ id: "123_42", video_versions: [{ url }] }],
+    }] });
+    return null;
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledExactlyOnceWith(url);
+});
+
+it.each(["/stories/alice/123/", "/stories/alice/"])("retries the video when its HTTPS source arrives on %s", async (path) => {
+  setPathname(path);
+  __setRetryTimingsForTesting(2, 0);
+  document.body.innerHTML = '<section><a class="download-btn"></a><video src="blob:player"></video></section>';
+  const url = "https://cdn.example.com/selected.mp4";
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    document.querySelector("video")!.innerHTML = `<source src="${url}">`;
+    return new Response(null, { status: 404 });
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(downloadViaFlow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url }), false);
+});
+
+it("does not switch to the next story when an account viewer advances during a retry", async () => {
+  setPathname("/stories/alice/");
+  __setRetryTimingsForTesting(2, 0);
+  document.body.innerHTML = `<section><div id="steps"><div><div></div></div><div></div></div>
+    <a class="download-btn"></a><video></video></section>`;
+  vi.mocked(fetchStoryReel).mockImplementationOnce(async () => {
+    document.querySelector("#steps")!.innerHTML = "<div></div><div><div></div></div>";
+    document.querySelector("video")!.src = "https://cdn.example.com/next.mp4";
+    return null;
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(downloadViaFlow).not.toHaveBeenCalled();
+  expect(reportFailure).toHaveBeenCalledWith(expect.stringContaining("media not ready"));
 });

@@ -6,6 +6,7 @@ import {
   onClickHandler,
 } from "./button";
 import { initStorageCache, storageCache } from "./extractors/storage";
+import { cacheStoryResponse } from "./handlers/stories";
 import { checkType } from "./extractors/fn";
 import {
   handleReelsVideoVolumeChange,
@@ -284,6 +285,7 @@ function init(): void {
     const data = event.data as { source?: unknown };
     if (!data || data.source !== "igdl-xhr") return;
     const msg = data as XhrPageMessage;
+    cacheStoryResponse(msg.endpoint, msg.body);
     void sendMessage({ type: "XHR_SNAPSHOT", endpoint: msg.endpoint, body: msg.body });
   });
 

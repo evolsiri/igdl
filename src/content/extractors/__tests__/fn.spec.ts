@@ -1,7 +1,10 @@
 // @vitest-environment-options { "url": "https://www.instagram.com/" }
 // The story lookup reads the full page URL, host included.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { findMediaId, findPostId, getDataFromAPI, getUrlFromInfoApi } from "../fn";
+vi.mock("../../downloadBridge", () => ({ reportFailure: vi.fn() }));
+import { reportFailure } from "../../downloadBridge";
+import * as messages from "../../../utils/messages";
+import { fetchStoryReel, openInNewTab, findMediaId, findPostId, getDataFromAPI, getUrlFromInfoApi } from "../fn";
 
 function setPath(pathname: string) {
   window.history.replaceState({}, "", pathname);
@@ -169,4 +172,54 @@ describe("findMediaId", () => {
       expect(fetched).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("story API fallback", () => {
+  it.each(["reels", "reels_media", "items"])("reads the selected account from a %s response", async (shape) => {
+    const reel = { id: "42", user: { username: "alice" }, items: [{ id: "123_42" }] };
+    const other = { id: "10", user: { username: "bob" }, items: [] };
+    const bodies = { reels: { reels: { "10": other, "42": reel } }, reels_media: { reels_media: [other, reel] }, items: { items: reel.items } };
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ data: { user: { id: "42" } } }))
+      .mockResolvedValueOnce(Response.json(bodies[shape as keyof typeof bodies]));
+    expect(await fetchStoryReel("alice")).toEqual(reel);
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://www.instagram.com/api/v1/users/web_profile_info/?username=alice",
+      "https://www.instagram.com/api/v1/feed/reels_media/?reel_ids=42",
+    ]);
+  });
+
+  it.each([
+    ["HTTP error", () => Promise.resolve(new Response(null, { status: 404 }))],
+    ["empty list", () => Promise.resolve(Response.json({ items: [] }))],
+    ["empty reel", () => Promise.resolve(Response.json({ reels: { "42": { id: "42", items: [] } } }))],
+    ["invalid JSON", () => Promise.resolve(new Response("<html>"))],
+    ["network error", () => Promise.reject(new TypeError("Network error"))],
+  ] as const)("uses the GraphQL story list after a feed %s", async (_reason, feedResponse) => {
+    const reel = { id: "42", user: { username: "alice" }, items: [{ pk: "123" }] };
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockImplementationOnce(feedResponse)
+      .mockResolvedValueOnce(Response.json({ data: { reels_media: [reel] } }));
+    expect(await fetchStoryReel("alice", "42")).toEqual(reel);
+    const url = new URL(String(fetch.mock.calls[1][0]));
+    expect(url.pathname).toBe("/graphql/query/");
+    expect(JSON.parse(url.searchParams.get("variables")!)).toEqual({ reel_ids: ["42"] });
+  });
+
+  it("never sends a playback blob to either new-tab API", async () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const send = vi.spyOn(messages, "sendMessage").mockResolvedValue({ ok: false, error: "unavailable" });
+    await openInNewTab("blob:https://www.instagram.com/player");
+    expect(send).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(reportFailure).toHaveBeenCalled();
+  });
+
+  it("opens the source of the matching video when a caller passes its playback blob", async () => {
+    document.body.innerHTML = `<video src="blob:other"><source src="https://cdn.example.com/wrong.mp4"></video>
+      <video src="blob:active"><source src="https://cdn.example.com/right.mp4"></video>`;
+    const send = vi.spyOn(messages, "sendMessage").mockResolvedValue({ ok: true, data: {} });
+    await openInNewTab("blob:active");
+    expect(send).toHaveBeenCalledExactlyOnceWith({ type: "OPEN_URL", url: "https://cdn.example.com/right.mp4" });
+  });
 });

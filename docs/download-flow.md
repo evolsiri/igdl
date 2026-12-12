@@ -160,3 +160,9 @@ Consequences:
 ## Cancellation
 
 When the user dismisses Chrome's "Save As" dialog, `chrome.downloads.download` rejects with a message containing `"cancel"`. `downloadAll`'s `isUserCanceled()` catches this and shows `toast.info("Download canceled")` instead of a failure toast — only when **every** resource was canceled. A canceled-then-succeeded mix surfaces only the success/failure aggregate. Firefox uses similar wording; the regex `/cancel/i` covers both.
+
+## Story downloads and previews
+
+Both story buttons select media from the viewer that contains the clicked button. A story ID in the URL identifies the item. On an account-only URL, IGDL matches the visible video poster or media URL to the account’s story items. It can also use the active progress segment when the segment count matches the item count.
+
+IGDL reads intercepted story responses and embedded page data. If these have no match, it can request the selected media ID or the account’s current story list. A video preview opens the HTTPS media file. If only a playback blob is available and the lookup fails, IGDL shows an error. A download can still use a readable file blob.

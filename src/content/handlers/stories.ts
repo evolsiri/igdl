@@ -1,20 +1,15 @@
 import dayjs from "dayjs";
 import { downloadViaFlow, reportFailure, reportLoading } from "../downloadBridge";
 import { isBlobUrl, resolveBlobUrlToDataUrl } from "../extractors/blob";
+import { getStoryProgress } from "../extractors/dom";
 import { getMediaName } from "../extractors/filename";
-import { getUrlFromInfoApi, openInNewTab } from "../extractors/fn";
-import { getParentSectionNode } from "../extractors/dom";
+import {
+  embeddedStoryReels, fetchStoryReel, getStoryMediaInfo, openInNewTab,
+  storyItemHasId, storyItemUrl, storyReelsInJson, type StoryReel,
+} from "../extractors/fn";
 import { storageCache } from "../extractors/storage";
 
-/**
- * Retry configuration for the outer download attempt loop. Each attempt runs
- * the full Tier A→B→C sequence; if all tiers miss, we pause `retryDelayMs`
- * before the next attempt. Instagram's XHR cache typically populates within
- * 200-600ms; three attempts at 1.5s spacing give a 4.5s window before we
- * give up and show a failure toast.
- *
- * Mutable via `__setRetryTimingsForTesting` so unit tests finish quickly.
- */
+// Allow time for the viewer or its intercepted story data to load.
 let retryAttempts = 3;
 let retryDelayMs = 1500;
 
@@ -36,345 +31,186 @@ export function __setTierATimingsForTesting(waitMs: number, pollMs: number): voi
   void pollMs;
 }
 
-interface StoryItem {
-  pk: string;
-  expiring_at: number;
-  taken_at: number;
-  image_versions2: { candidates: Array<{ url: string }> };
-  video_versions?: Array<{ url: string }>;
+interface StoryView {
+  url?: string;
+  blobUrl?: string;
+  poster?: string;
+  time?: string | null;
 }
 
-interface StoriesReelsMedum {
-  id: string;
-  user: { username: string };
-  items: StoryItem[];
-}
-
-/**
- * Returns the best-available URL for the active story media. Prefers the info
- * API (HTTPS CDN), the declarative `<video><source src>` (HTTPS — never set by
- * MSE), and the `<img>` srcset (HTTPS) over the imperative `<video>.src`
- * (which on MSE/HLS streams is a `blob:` URL).
- *
- * The returned URL may be a `blob:` URL — the download path converts via
- * `convertBlobUrlForDownload` before crossing the SW boundary, while the
- * open-in-new-tab path passes the blob URL straight to `window.open` (allowed
- * — the content script is same-origin to the page that minted the blob).
- */
-async function storyGetUrl(target: HTMLElement, sectionNode: Element): Promise<string | null> {
-  const res = await getUrlFromInfoApi(target);
-  const apiUrl = (res?.url as string | undefined) ?? null;
-  if (apiUrl) return apiUrl;
-
-  const videoSource = sectionNode.querySelector<HTMLSourceElement>("video > source");
-  if (videoSource) {
-    const src = videoSource.getAttribute("src");
-    if (src && !isBlobUrl(src)) return src;
-  }
-
-  const syncImg = sectionNode.querySelector<HTMLImageElement>('img[decoding="sync"]');
-  if (syncImg) {
-    const fromSrcset = syncImg.srcset.split(/ \d+w/g)[0]?.trim();
-    if (fromSrcset && !isBlobUrl(fromSrcset)) return fromSrcset;
-    const fromSrc = syncImg.getAttribute("src");
-    if (fromSrc && !isBlobUrl(fromSrc)) return fromSrc;
-  }
-
-  const vid = sectionNode.querySelector<HTMLVideoElement>("video");
-  if (vid) return vid.src.length > 0 ? vid.src : vid.getAttribute("src");
-
-  return null;
-}
-
-/**
- * Converts a `blob:` URL to a `data:` URL so it can cross the SW boundary.
- * Reports a user-facing failure and returns `null` on conversion error so the
- * caller can short-circuit. HTTPS / data URLs pass through unchanged.
- *
- * Only used on the download path — the open-in-new-tab path passes the blob
- * URL straight to `window.open`, which works because the content script is
- * same-origin to the page document that minted the blob.
- *
- * **Limitation.** When `<video>.src` is set from a `MediaSource` (Instagram's
- * MSE/HLS player), the blob URL references the MediaSource — not a real Blob —
- * and `fetch()` cannot dereference it. The caller should reach Tier B (inline
- * JSON SSR) before falling through to the DOM tier so this conversion is
- * rarely the only option.
- */
-async function convertBlobUrlForDownload(url: string): Promise<string | null> {
-  if (!isBlobUrl(url)) return url;
-  return resolveBlobUrlToDataUrl(url);
-}
-
-/**
- * Walks an arbitrary parsed JSON object looking for the
- * `xdt_api__v1__feed__reels_media` key Instagram embeds in inline `<script>`
- * tags on story pages. Direct navigation to a story URL bypasses the
- * feed-level XHR that populates Tier A, but the SSR JSON is always present
- * — that's how the page boots without a network round-trip.
- */
-function findReelsMediaInJson(
-  obj: Record<string, unknown>,
-): { reels_media: StoriesReelsMedum[] } | undefined {
-  for (const key in obj) {
-    if (key === "xdt_api__v1__feed__reels_media") {
-      const value = obj[key];
-      if (
-        typeof value === "object" &&
-        value !== null &&
-        Array.isArray((value as { reels_media?: unknown }).reels_media)
-      ) {
-        return value as { reels_media: StoriesReelsMedum[] };
+/** Read the media in the same viewer as the button. Ignore offscreen slides and avatars. */
+function readStoryView(button: HTMLElement): StoryView {
+  const section = button.closest("section");
+  const bounds = section?.getBoundingClientRect();
+  const left = Math.max(0, bounds?.left ?? 0);
+  const top = Math.max(0, bounds?.top ?? 0);
+  const right = Math.min(window.innerWidth, bounds?.right ?? window.innerWidth);
+  const bottom = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight);
+  let root = section ?? button.parentElement;
+  while (root && root !== document.body) {
+    let media: HTMLVideoElement | HTMLImageElement | undefined;
+    let largestArea = 0;
+    for (const el of root.querySelectorAll<HTMLVideoElement | HTMLImageElement>("video, img")) {
+      const style = window.getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0" ||
+        el.closest('[hidden], [aria-hidden="true"]') || r.width < 100 || r.height < 100) continue;
+      const width = Math.max(0, Math.min(right, r.right) - Math.max(left, r.left));
+      const height = Math.max(0, Math.min(bottom, r.bottom) - Math.max(top, r.top));
+      const area = width * height;
+      if (area > largestArea || (area === largestArea && media instanceof HTMLImageElement && el instanceof HTMLVideoElement)) {
+        media = el;
+        largestArea = area;
       }
     }
-    const value = obj[key];
-    if (typeof value === "object" && value !== null) {
-      const result = findReelsMediaInJson(value as Record<string, unknown>);
-      if (result) return result;
-    }
-  }
-  return undefined;
-}
-
-interface ReelMatch {
-  reel: StoriesReelsMedum;
-  mediaIndex: number;
-}
-
-/**
- * Tier A story-URL resolution: synchronous lookup against the XHR-populated
- * storage cache (`storageCache.storiesReelsMedia`).
- *
- * For 3-part URLs `/stories/<user>/<id>/`, scans every cached reel for an
- * item whose `pk` matches the URL id. For 2-part URLs `/stories/<user>/`,
- * looks up the cached user-id by `posterName`, then enforces a dot-count
- * safety check to reject stale cache entries (different number of items
- * than the active carousel).
- */
-function tryTierAReelMatch(
-  storiesMap: Map<string, StoriesReelsMedum>,
-  posterName: string,
-  mediaId: string | undefined,
-  fallbackIndex: number,
-  expectedItemCount: number,
-): ReelMatch | null {
-  if (mediaId !== undefined) {
-    for (const item of Array.from(storiesMap.values())) {
-      const idx = item.items.findIndex((i) => i.pk === mediaId);
-      if (idx >= 0) return { reel: item, mediaIndex: idx };
-    }
-    return null;
-  }
-  const userId = storageCache.storiesUserIds.get(posterName);
-  if (typeof userId !== "string") return null;
-  const item = storiesMap.get(userId);
-  if (!item) return null;
-  if (expectedItemCount > 0 && expectedItemCount !== item.items.length) return null;
-  return { reel: item, mediaIndex: fallbackIndex };
-}
-
-/**
- * Tier B story-URL resolution: scans inline `<script>` tags for
- * `xdt_api__v1__feed__reels_media` SSR data and returns the matching reel +
- * media index for the active story. Sits between Tier A (XHR cache) and
- * Tier C (DOM fallback) so that direct-navigation cases still resolve to an
- * HTTPS CDN URL — Tier C's MSE blob is unfetchable, and the cleanest defense
- * is to never reach it when SSR data is available.
- *
- * For 3-part URLs `/stories/<user>/<id>/`, matches by `item.pk === id`. For
- * 2-part URLs `/stories/<user>/`, matches by `reel.user.username === poster`
- * with a count-vs-DOM safety check (`expectedItemCount`) to reject stale SSR.
- */
-function getReelMediumFromScriptTags(
-  posterName: string,
-  mediaId: string | undefined,
-  fallbackIndex: number,
-  expectedItemCount: number,
-): ReelMatch | null {
-  for (const script of Array.from(window.document.scripts)) {
-    const innerHTML = script.innerHTML;
-    if (!innerHTML.includes("xdt_api__v1__feed__reels_media")) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(innerHTML);
-    } catch {
+    if (!media) {
+      if (root.tagName === "SECTION") break;
+      root = root.parentElement;
       continue;
     }
-    if (typeof parsed !== "object" || parsed === null) continue;
-    const res = findReelsMediaInJson(parsed as Record<string, unknown>);
-    if (!res?.reels_media) continue;
-
-    for (const reel of res.reels_media) {
-      if (mediaId !== undefined) {
-        const idx = reel.items.findIndex((i) => i.pk === mediaId);
-        if (idx >= 0) return { reel, mediaIndex: idx };
-      } else if (reel.user.username === posterName) {
-        // Reject stale SSR: dot count must match item count for 2-part URLs.
-        if (expectedItemCount > 0 && reel.items.length !== expectedItemCount) continue;
-        return { reel, mediaIndex: fallbackIndex };
-      }
+    const time = root.querySelector("time")?.getAttribute("datetime");
+    if (media instanceof HTMLVideoElement) {
+      const sources = Array.from(media.querySelectorAll<HTMLSourceElement>("source[src]"), s => s.src);
+      const urls = [media.currentSrc, media.src, ...sources];
+      const blobUrl = urls.find(isBlobUrl);
+      return { url: urls.find(isMediaUrl) ?? blobUrl, blobUrl, poster: media.poster, time };
     }
+    return { url: media.currentSrc || media.srcset.split(/\s+/)[0] || media.src, time };
   }
-  return null;
+  return {};
 }
 
+function isMediaUrl(url: unknown): url is string {
+  return typeof url === "string" && /^https:\/\//i.test(url);
+}
 
-export async function storyOnClicked(target: HTMLAnchorElement, saveAs = false): Promise<void> {
-  const pathnameArr = window.location.pathname.split("/").filter((e) => e);
-  const posterName = pathnameArr[1];
-  const { setting_format_use_indexing } = storageCache.settings;
-  const isDownload = target.className.includes("download-btn") || saveAs;
-
-  const handleMedia = async (
-    item: StoriesReelsMedum,
-    mediaIndex: number,
-  ): Promise<boolean> => {
-    const media = item.items[mediaIndex];
-    if (!media) return false;
-    if (dayjs.unix(media.expiring_at).isBefore(dayjs())) return false;
-    const url =
-      media.video_versions?.[0]?.url ?? media.image_versions2?.candidates[0]?.url;
-    if (!url) return false;
-    if (isDownload) {
-      await downloadViaFlow(
-        {
-          url,
-          username: item.user.username,
-          datetime: dayjs.unix(media.taken_at),
-          id: item.id,
-          index: setting_format_use_indexing ? mediaIndex + 1 : undefined,
-          type: "story",
-        },
-        saveAs,
-      );
-    } else {
-      openInNewTab(url);
-    }
-    return true;
-  };
-
-  // Compute the active media index once — used by Tier A and Tier B for
-  // 2-part URLs.
-  let activeMediaIndex = 0;
-  let stepCount = 0;
-  if (pathnameArr.length === 2) {
-    const steps =
-      target.parentElement?.firstElementChild?.querySelectorAll(":scope>div") ?? [];
-    stepCount = steps.length;
-    if (stepCount > 1) {
-      steps.forEach((item, index) => {
-        if (item.childNodes.length === 1) activeMediaIndex = index;
-      });
-    }
+function matchStory(
+  reel: StoryReel, username: string, mediaId: string | undefined,
+  view: StoryView, index: number, steps: number,
+): number {
+  if (String(reel?.id).startsWith("highlight:")) return -1;
+  if (reel?.user?.username?.toLowerCase() !== username.toLowerCase() || !Array.isArray(reel.items)) return -1;
+  if (mediaId) return reel.items.findIndex(item => storyItemHasId(item, mediaId));
+  const signal = view.poster || view.url;
+  if (isMediaUrl(signal)) {
+    const filename = new URL(signal).pathname.split("/").pop();
+    const matched = reel.items.findIndex(i => [...i.video_versions ?? [], ...i.image_versions2?.candidates ?? []]
+      .some(v => isMediaUrl(v.url) && filename && new URL(v.url).pathname.split("/").pop() === filename));
+    if (matched >= 0) return matched;
+    if (isMediaUrl(view.url) || !steps) return -1;
   }
-  const mediaIdFromUrl = pathnameArr.length === 3 ? pathnameArr.at(-1) : undefined;
+  if (steps && steps !== reel.items.length) return -1;
+  return reel.items.length === 1 ? 0 : index;
+}
 
-  // open-in-new-tab: try Tier A → B once, then fall through to DOM. No retry
-  // loop — the new-tab path doesn't need the loading toast and blob: URLs are
-  // safe to pass to window.open (same-origin content script).
-  if (!isDownload) {
-    try {
-      const storiesMap = storageCache.storiesReelsMedia as Map<string, StoriesReelsMedum>;
-      const tierAResult = tryTierAReelMatch(storiesMap, posterName, mediaIdFromUrl, activeMediaIndex, stepCount);
-      if (tierAResult) {
-        const handled = await handleMedia(tierAResult.reel, tierAResult.mediaIndex);
-        if (handled) return;
-      }
-      const ssrMatch = getReelMediumFromScriptTags(posterName, mediaIdFromUrl, activeMediaIndex, stepCount);
-      if (ssrMatch) {
-        const handled = await handleMedia(ssrMatch.reel, ssrMatch.mediaIndex);
-        if (handled) return;
-      }
-      let sectionNode: Element | null = getParentSectionNode(target);
-      if (!sectionNode) {
-        let el: Element | null = target.parentElement;
-        while (el && el !== document.body) {
-          if (el.querySelector("video") || el.querySelector('img[decoding="sync"]')) {
-            sectionNode = el;
-            break;
-          }
-          el = el.parentElement;
-        }
-      }
-      if (sectionNode) {
-        const url = await storyGetUrl(target, sectionNode);
-        if (url) { openInNewTab(url); return; }
-      }
-    } catch (err) {
-      console.warn("[igdl] storyOnClicked (new tab)", err);
-    }
+/** Keep story data from the active tab available across viewer navigation. */
+export function cacheStoryResponse(endpoint: string, body: unknown): void {
+  if (typeof endpoint !== "string" || !body || typeof body !== "object") return;
+  const data = body as { data?: object; reels?: Record<string, StoryReel>; reels_media?: StoryReel[] };
+  let reels: Iterable<StoryReel>;
+  if (endpoint.includes("/graphql/query") && data.data) {
+    const payload = data.data as Record<string, unknown>;
+    if (!payload.xdt_api__v1__feed__reels_media && !payload.xdt_api__v1__feed__reels_media__connection) return;
+    reels = storyReelsInJson(payload);
+  } else if (endpoint.includes("/feed/reels_media/")) {
+    reels = Array.isArray(data.reels_media) ? data.reels_media : Object.values(data.reels ?? {});
+  } else {
     return;
   }
+  for (const reel of reels) {
+    if (!/^\d+$/.test(String(reel?.id)) || typeof reel?.user?.username !== "string" || !Array.isArray(reel.items)) continue;
+    storageCache.storiesReelsMedia.set(String(reel.id), reel);
+    storageCache.storiesUserIds.set(reel.user.username, String(reel.id));
+  }
+}
 
-  // Download path: show a persistent "Downloading…" toast immediately and
-  // retry the full Tier A→B→C sequence up to `retryAttempts` times. Each
-  // attempt waits `retryDelayMs` before the next try. The loading toast stays
-  // visible throughout so the user knows we're still working on it.
-  const dismissLoading = reportLoading("Downloading…");
+function* pageStoryReels(): Generator<StoryReel> {
+  yield* storageCache.storiesReelsMedia.values() as Iterable<StoryReel>;
+  yield* embeddedStoryReels();
+}
+
+export async function storyOnClicked(target: HTMLAnchorElement, saveAs = false): Promise<void> {
+  const path = window.location.pathname;
+  const [, username, rawId] = path.split("/").filter(Boolean);
+  const mediaId = rawId?.split("_")[0];
+  if (!username) return;
+  const download = target.classList.contains("download-btn") || saveAs;
+  const dismiss = download ? reportLoading("Downloading…") : undefined;
+  const { index, count } = getStoryProgress(target);
+  let view = readStoryView(target);
+  let requested = false;
+
+  async function save(url: string, id: string, datetime?: dayjs.Dayjs, itemIndex?: number) {
+    if (download) {
+      await downloadViaFlow({
+        url, username, id, datetime, type: "story",
+        index: storageCache.settings.setting_format_use_indexing ? itemIndex : undefined,
+      }, saveAs);
+    } else {
+      await openInNewTab(url);
+    }
+  }
+
+  async function useReel(reel: StoryReel): Promise<boolean> {
+    const matched = matchStory(reel, username, mediaId, view, index, count);
+    const item = reel?.items?.[matched];
+    if (!item || (item.expiring_at && item.expiring_at <= Date.now() / 1000)) return false;
+    const url = storyItemUrl(item);
+    if (!url) return false;
+    await save(url, reel.id, item.taken_at ? dayjs.unix(item.taken_at) : undefined, matched + 1);
+    return true;
+  }
+
+  async function usePageReel(): Promise<boolean> {
+    for (const reel of pageStoryReels()) {
+      if (await useReel(reel)) return true;
+    }
+    return false;
+  }
+
   try {
-    for (let attempt = 0; attempt < retryAttempts; attempt++) {
-      if (attempt > 0) {
-        await new Promise((r) => setTimeout(r, retryDelayMs));
+    for (let attempt = 0; attempt < (download ? retryAttempts : 1); attempt++) {
+      if (attempt) {
+        await new Promise(r => setTimeout(r, retryDelayMs));
+        if (path !== window.location.pathname) break;
+        const current = readStoryView(target);
+        const progress = getStoryProgress(target);
+        const samePlayer = (view.blobUrl && view.blobUrl === current.blobUrl) ||
+          (view.poster && view.poster === current.poster);
+        const sameStory = index >= 0 ? progress.index === index && progress.count === count : mediaId || samePlayer;
+        if (sameStory) view = current;
       }
-
-      // Tier A — XHR-intercepted GraphQL data.
-      const storiesMap = storageCache.storiesReelsMedia as Map<string, StoriesReelsMedum>;
-      const tierAResult = tryTierAReelMatch(storiesMap, posterName, mediaIdFromUrl, activeMediaIndex, stepCount);
-      if (tierAResult) {
-        const handled = await handleMedia(tierAResult.reel, tierAResult.mediaIndex);
-        if (handled) return;
-      }
-
-      // Tier B — inline-JSON SSR data. Reliable on direct navigations; missed
-      // on SPA navigations (no new script tag is embedded).
-      const ssrMatch = getReelMediumFromScriptTags(posterName, mediaIdFromUrl, activeMediaIndex, stepCount);
-      if (ssrMatch) {
-        const handled = await handleMedia(ssrMatch.reel, ssrMatch.mediaIndex);
-        if (handled) return;
-      }
-
-      // Tier C — DOM fallback. Only reachable when A and B miss. May yield a
-      // blob: URL for MSE-played videos; convertBlobUrlForDownload converts
-      // real Blobs and returns null for MediaSource-backed blobs.
-      let sectionNode: Element | null = getParentSectionNode(target);
-      if (!sectionNode) {
-        let el: Element | null = target.parentElement;
-        while (el && el !== document.body) {
-          if (el.querySelector("video") || el.querySelector('img[decoding="sync"]')) {
-            sectionNode = el;
-            break;
-          }
-          el = el.parentElement;
+      if (await usePageReel()) return;
+      if (mediaId && !requested) {
+        const item = await getStoryMediaInfo(mediaId);
+        const url = item && storyItemUrl(item);
+        if (url) {
+          await save(url, getMediaName(url), item.taken_at ? dayjs.unix(item.taken_at) : undefined);
+          return;
         }
       }
-      if (!sectionNode) continue; // page not ready yet — retry
-
-      const url = await storyGetUrl(target, sectionNode);
-      if (!url) continue; // no media found yet — retry
-
-      const postTime = sectionNode.querySelector("time")?.getAttribute("datetime");
-      const downloadUrl = await convertBlobUrlForDownload(url);
-      if (!downloadUrl) continue; // MSE blob unfetchable (MediaSource-backed) — retry
-
-      await downloadViaFlow(
-        {
-          url: downloadUrl,
-          username: posterName,
-          datetime: postTime ? dayjs(postTime) : undefined,
-          id: getMediaName(url),
-          type: "story",
-        },
-        saveAs,
-      );
-      return; // success — loading toast dismissed in finally
+      if (!requested && (mediaId || !isMediaUrl(view.url))) {
+        requested = true;
+        const reel = await fetchStoryReel(username, storageCache.storiesUserIds.get(username));
+        if (reel && await useReel(reel)) return;
+        if (mediaId && await usePageReel()) return;
+      }
+      if (isMediaUrl(view.url)) {
+        await save(view.url, getMediaName(view.url), view.time ? dayjs(view.time) : undefined);
+        return;
+      }
+      if (download && isBlobUrl(view.url)) {
+        const data = await resolveBlobUrlToDataUrl(view.url);
+        if (data) {
+          await save(data, getMediaName(view.url), view.time ? dayjs(view.time) : undefined);
+          return;
+        }
+      }
     }
-
-    // All attempts exhausted.
     reportFailure("story: media not ready — try again in a moment");
   } catch (err) {
-    console.warn("[igdl] storyOnClicked", err);
-    reportFailure(err instanceof Error ? err.message : "story download failed");
+    reportFailure(err instanceof Error ? err.message : "story media unavailable");
   } finally {
-    dismissLoading();
+    dismiss?.();
   }
 }

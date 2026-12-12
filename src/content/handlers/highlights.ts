@@ -6,21 +6,12 @@ import type {
 } from "../../types/media-cache";
 import { downloadViaFlow, reportFailure } from "../downloadBridge";
 import { isBlobUrl, resolveBlobUrlToDataUrl } from "../extractors/blob";
+import { getStoryProgress } from "../extractors/dom";
 import { getMediaName } from "../extractors/filename";
-import { openInNewTab } from "../extractors/fn";
+import {
+  embeddedStoryReels, fetchStoryReel, getStoryMediaInfo, openInNewTab, storyItemHasId, storyItemUrl,
+} from "../extractors/fn";
 import { storageCache } from "../extractors/storage";
-
-interface SsrItem {
-  taken_at: number;
-  video_versions?: Array<{ url: string }>;
-  image_versions2: { candidates: Array<{ url: string }> };
-}
-
-interface SsrNode {
-  id: string;
-  user: { username: string };
-  items: SsrItem[];
-}
 
 function getSectionNode(target: HTMLAnchorElement): HTMLElement {
   let sectionNode: HTMLElement = target;
@@ -28,26 +19,6 @@ function getSectionNode(target: HTMLAnchorElement): HTMLElement {
     sectionNode = sectionNode.parentElement;
   }
   return sectionNode;
-}
-
-function findReelsConnection(
-  obj: Record<string, unknown>,
-): { edges: Array<{ node: SsrNode }> } | undefined {
-  for (const key in obj) {
-    if (key === "xdt_api__v1__feed__reels_media__connection") {
-      return obj[key] as { edges: Array<{ node: SsrNode }> };
-    }
-    const value = obj[key];
-    if (typeof value === "object" && value !== null) {
-      const result = findReelsConnection(value as Record<string, unknown>);
-      if (result) return result;
-    }
-  }
-  return undefined;
-}
-
-function stripHighlightPrefix(id: string): string {
-  return id.startsWith("highlight:") ? id.slice("highlight:".length) : id;
 }
 
 interface VisibleMedia {
@@ -72,7 +43,8 @@ function findVisibleHighlightMedia(section: Element): VisibleMedia | null {
     if (rect.width === 0 || rect.height === 0) continue;
     const cx = rect.left + rect.width / 2;
     if (cx < sectionRect.left || cx > sectionRect.right) continue;
-    const url = video.src.length > 0 ? video.src : video.getAttribute("src");
+    const sources = [video.currentSrc, video.src, ...Array.from(video.querySelectorAll<HTMLSourceElement>("source[src]"), s => s.src)];
+    const url = sources.find(src => src.startsWith("https://")) ?? sources.find(isBlobUrl);
     if (url) candidates.push({ url, isVideo: true, area: rect.width * rect.height });
   }
 
@@ -98,11 +70,7 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
   const pk = pathnameArr[3];
   const { setting_format_use_indexing } = storageCache.settings;
 
-  // Active carousel item: the dot indicator with exactly one child.
-  let mediaIndex = 0;
-  target.parentElement?.firstElementChild?.querySelectorAll(":scope>div").forEach((i, idx) => {
-    if (i.childNodes.length === 1) mediaIndex = idx;
-  });
+  let { index: mediaIndex } = getStoryProgress(target);
 
   const downloadFromMetadata = async (
     item: { url: string; isVideo: boolean; takenAt: number; extension?: string },
@@ -125,18 +93,17 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
     }
   };
 
-  /**
-   * Routes a Tier-C-discovered URL to the appropriate sink. On the download
-   * path, a `blob:` URL (Instagram MSE/HLS player) is converted to a data
-   * URL so the SW can dereference it; the original URL is preserved as the
-   * `getMediaName` source so the filename id is a stable UUID rather than a
-   * base64 chunk. On the open-in-new-tab path the original URL is used as-is
-   * — `window.open(blob:)` is allowed because the content script is
-   * same-origin to the page that minted the blob, and a data URL would show
-   * the base64 payload in the URL bar (and is blocked at top level on
-   * Firefox 86+).
-   */
   const downloadFromBareUrl = async (url: string): Promise<void> => {
+    if (isBlobUrl(url) && pk) {
+      const reel = await fetchStoryReel("highlights", `highlight:${pk}`);
+      const item = reel?.items[reel.items.length === 1 ? 0 : mediaIndex];
+      const videoUrl = item?.video_versions?.find(v => v.url?.startsWith("https://"))?.url;
+      if (videoUrl && reel && item) {
+        await downloadFromMetadata({ url: videoUrl, isVideo: true, takenAt: item.taken_at ?? 0 },
+          { id: reel.id, username: reel.user.username, itemCount: reel.items.length });
+        return;
+      }
+    }
     if (target.className.includes("download-btn") || saveAs) {
       let downloadUrl = url;
       if (isBlobUrl(downloadUrl)) {
@@ -171,22 +138,25 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
         },
         saveAs,
       );
+    } else if (isBlobUrl(url)) {
+      reportFailure("highlight: cannot find a playable video URL");
     } else {
       openInNewTab(url);
     }
   };
 
   try {
+    const storyId = pathnameArr[4]?.split("_")[0];
     // Tier A — XHR cache. Populated by MediaCacheService.ingestXhrSnapshot
     // from intercepted `/graphql/query` responses. Source of truth when
     // present.
-    if (typeof pk === "string" && pk.length > 0) {
+    if (!storyId && typeof pk === "string" && pk.length > 0) {
       const stored = (await chrome.storage.local.get([CACHE_KEYS.highlightMedia])) as {
         [k: string]: HighlightMedia | undefined;
       };
       const cache = stored[CACHE_KEYS.highlightMedia];
       const reel: HighlightReelEntry | undefined = cache?.[pk];
-      const item = reel?.items[mediaIndex];
+      const item = reel?.items[reel.items.length === 1 ? 0 : mediaIndex];
       if (reel && item) {
         await downloadFromMetadata(
           { url: item.url, isVideo: item.isVideo, takenAt: item.takenAt, extension: item.extension },
@@ -196,57 +166,49 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
       }
     }
 
-    // Tier B — script-tag SSR data. Stale across SPA navigation, so only
-    // trust it when an edge with a matching pk is found. Tolerant of
-    // `node.id` shape drift (with or without the `"highlight:"` prefix).
-    for (const script of Array.from(window.document.scripts)) {
-      const innerHTML = script.innerHTML;
-      if (!innerHTML.includes("xdt_api__v1__feed__reels_media__connection")) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(innerHTML);
-      } catch {
-        continue;
-      }
-      if (typeof parsed !== "object" || parsed === null) continue;
-      const res = findReelsConnection(parsed as Record<string, unknown>);
-      if (!res) continue;
-      const matchingEdge = res.edges.find(
-        (e) => stripHighlightPrefix(e.node.id) === pk,
-      );
-      if (matchingEdge) {
-        const node = matchingEdge.node;
-        const media = node.items[mediaIndex];
-        if (!media) {
-          reportFailure("highlight: media index out of range");
-          return;
-        }
-        const url =
-          media.video_versions?.[0]?.url ?? media.image_versions2?.candidates?.[0]?.url;
-        if (!url) {
-          reportFailure("highlight: cannot extract media URL");
-          return;
-        }
-        await downloadFromMetadata(
-          {
-            url,
-            isVideo: !!media.video_versions?.[0]?.url,
-            takenAt: media.taken_at,
-          },
-          { id: node.id, username: node.user.username, itemCount: node.items.length },
-        );
+    for (const node of embeddedStoryReels()) {
+      if (String(node.id).replace(/^highlight:/, "") !== pk) continue;
+      const index = storyId ? node.items.findIndex(item => storyItemHasId(item, storyId))
+        : node.items.length === 1 ? 0 : mediaIndex;
+      const media = node.items[index];
+      if (!media) continue;
+      const url = storyItemUrl(media);
+      if (!url) {
+        if (storyId) continue;
+        reportFailure("highlight: cannot extract media URL");
         return;
       }
-      // Connection found but no matching edge — script tag is stale. Stop
-      // scanning rather than risk falling through to ambiguous DOM scrape.
-      reportFailure("highlight: no cached data for active reel — try again");
+      mediaIndex = index;
+      await downloadFromMetadata(
+        {
+          url,
+          isVideo: !!media.video_versions?.[0]?.url,
+          takenAt: media.taken_at ?? 0,
+        },
+        { id: node.id, username: node.user.username, itemCount: node.items.length },
+      );
+      return;
+    }
+
+    if (storyId) {
+      const reel = await fetchStoryReel("highlights", `highlight:${pk}`);
+      mediaIndex = reel?.items.findIndex(item => storyItemHasId(item, storyId)) ?? -1;
+      const reelItem = reel?.items[mediaIndex];
+      const item = reelItem && storyItemUrl(reelItem) ? reelItem : await getStoryMediaInfo(storyId);
+      const url = item && storyItemUrl(item);
+      if (!item || !url) {
+        reportFailure("highlight: could not find the selected story");
+        return;
+      }
+      await downloadFromMetadata({ url, isVideo: !!item.video_versions?.length, takenAt: item.taken_at ?? 0 },
+        { id: `highlight:${pk}`, username: reel?.user.username ?? item.user?.username ?? "highlights",
+          itemCount: mediaIndex >= 0 && reel ? reel.items.length : 1 });
       return;
     }
 
     // Tier C — DOM fallback. Restricted to the visible carousel slide so we
     // don't accidentally pick up a preloaded sibling reel's media. Blob
-    // handling for MSE/HLS videos lives inside `downloadFromBareUrl` so the
-    // open-in-new-tab branch keeps the original URL.
+    // playback URLs require a separate lookup for the video file.
     const visible = findVisibleHighlightMedia(sectionNode);
     if (visible) {
       await downloadFromBareUrl(visible.url);
