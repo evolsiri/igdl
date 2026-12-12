@@ -187,6 +187,7 @@ export const CustomizeAndReset: Story = {
     await step("Reset all fields top to bottom", async () => {
       const resetBtns = canvas.getAllByRole("button", { name: /^reset to default:/i });
       for (const btn of resetBtns) {
+        if (btn.matches(":disabled")) continue;
         await userEvent.click(btn);
         await sleep(100);
       }
