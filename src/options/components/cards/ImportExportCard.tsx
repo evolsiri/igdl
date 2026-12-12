@@ -167,7 +167,7 @@ export function ImportExportCard({ onExport, onImport, onReset }: ImportExportCa
         message={
           <>
             Every setting returns to its default. Profile directories, the never-ask list,
-            and cached download counts will be cleared. This cannot be undone.
+            download counts, and download history will be cleared. This cannot be undone.
           </>
         }
         confirmLabel={busy ? "Resetting…" : "Reset everything"}

@@ -19,6 +19,7 @@ function makeDeps(overrides: Partial<ZipHandlerDeps> = {}): ZipHandlerDeps {
   return {
     zipService,
     toast,
+    confirmRepeat: vi.fn(async () => true),
     sendDownloadZip: vi.fn(async () => ({ ok: true })),
     getInfo: vi.fn(async () => null),
     getArticle: vi.fn(() => article),
@@ -217,5 +218,19 @@ it("uses the download clock and publication metadata for files inside a ZIP and 
   expect(deps.zipService.build).toHaveBeenCalledWith([
     expect.objectContaining({ filename: stem + "-1.jpg" }), expect.objectContaining({ filename: stem + "-2.jpg" }),
   ]);
-  expect(deps.sendDownloadZip).toHaveBeenCalledWith(expect.any(String), stem + ".zip");
+  expect(deps.sendDownloadZip).toHaveBeenCalledWith(expect.any(String), stem + ".zip", undefined);
+});
+
+it("checks a repeat archive before fetching its entries", async () => {
+  const confirmRepeat = vi.fn().mockResolvedValue(false);
+  const deps = makeDeps({ getSettings: () => ({ ...SETTINGS_DEFAULTS, skipPreviouslyDownloaded: true }),
+    getInfo: async () => carouselInfo("alice", "ABC", 1, 2), confirmRepeat });
+  await zipOnClicked(document.createElement("a"), deps);
+  expect(confirmRepeat).toHaveBeenCalledWith("zip:ABC");
+  expect(deps.zipService.build).not.toHaveBeenCalled();
+  expect(deps.sendDownloadZip).not.toHaveBeenCalled();
+  expect(deps.onFailure).not.toHaveBeenCalled();
+  confirmRepeat.mockResolvedValue(true);
+  await zipOnClicked(document.createElement("a"), deps);
+  expect(deps.sendDownloadZip).toHaveBeenCalledWith(expect.any(String), expect.any(String), "zip:ABC");
 });

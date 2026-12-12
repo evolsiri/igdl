@@ -24,7 +24,7 @@ export async function routeMessage(
     case "DOWNLOAD_MEDIA":
       return handleDownloadMedia(message, deps);
     case "DOWNLOAD_ZIP":
-      return handleDownloadZip(message);
+      return handleDownloadZip(message, deps);
     case "OPEN_URL":
       return handleOpenUrl(message);
     case "XHR_SNAPSHOT":

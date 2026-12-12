@@ -5,7 +5,7 @@ import type { MediaResource } from "../../types/instagram";
 import type { Settings } from "../../types/settings";
 import { blobToDataUrl } from "../../utils/blob";
 import { sendMessage } from "../../utils/messages";
-import { reportFailure } from "../downloadBridge";
+import { confirmRepeatDownload, reportFailure } from "../downloadBridge";
 import { getParentArticleNode } from "../extractors/dom";
 import { getDataFromAPI, getImgOrVideoUrl } from "../extractors/fn";
 import { inferExtension } from "../extractors/filename";
@@ -18,12 +18,13 @@ import { storageCache } from "../extractors/storage";
 export interface ZipHandlerDeps {
   zipService: ZipService;
   toast: ToastService;
+  confirmRepeat: (key: string) => Promise<boolean>;
   /**
    * Sends the built zip to the background for `chrome.downloads` with
    * `saveAs: true`. Injectable for tests to avoid a live chrome.runtime
    * environment.
    */
-  sendDownloadZip: (dataUrl: string, filename: string) => Promise<{ ok: boolean; error?: string }>;
+  sendDownloadZip: (dataUrl: string, filename: string, historyKey?: string) => Promise<{ ok: boolean; error?: string }>;
   /** Resolves the Instagram info-API payload for the article that owns `node`. */
   getInfo: (articleNode: HTMLElement | null) => Promise<Record<string, unknown> | null>;
   /** Walks up from `node` to the enclosing `<article>`. Used on feed / dialog pages. */
@@ -47,8 +48,9 @@ function getDefaultDeps(): ZipHandlerDeps {
     cached = {
       zipService: createZipService(),
       toast: createToastService(),
-      sendDownloadZip: (dataUrl, filename) =>
-        sendMessage({ type: "DOWNLOAD_ZIP", dataUrl, filename, saveAs: true }),
+      confirmRepeat: confirmRepeatDownload,
+      sendDownloadZip: (dataUrl, filename, historyKey) =>
+        sendMessage({ type: "DOWNLOAD_ZIP", dataUrl, filename, saveAs: true, historyKey }),
       getInfo: getDataFromAPI,
       getArticle: getParentArticleNode,
       getDetailContainer: () => document.querySelector<HTMLElement>("section main"),
@@ -109,8 +111,9 @@ export async function zipOnClicked(
     const now = new Date();
     const uploadedAt = typeof info.taken_at === "number" ? info.taken_at * 1000 : undefined;
     const settings = deps.getSettings();
+    const postId = readPostId(info);
     const archive: MediaResource = {
-      url: "", id: readPostId(info), username: owner?.username?.trim() || "instagram",
+      url: "", id: postId ?? "post", username: owner?.username?.trim() || "instagram",
       fullName: owner?.full_name, shortcode: typeof info.code === "string" ? info.code : undefined,
       type: "post", uploadedAt, extension: "zip", isVideo: false,
     };
@@ -121,6 +124,14 @@ export async function zipOnClicked(
       const resource = { ...archive, url, index: i + 1, extension: inferExtension(url), isVideo: "video_versions" in item };
       return [{ url, filename: buildFilename(resource, settings, now, legacyDatetime) }];
     });
+    let historyKey: string | undefined;
+    if (settings.skipPreviouslyDownloaded) {
+      const archiveId = archive.shortcode || postId || entries[0]?.url.split("?")[0];
+      if (archiveId) {
+        historyKey = `zip:${archiveId}`;
+        if (!await deps.confirmRepeat(historyKey)) return;
+      }
+    }
     const outerFilename = buildFilename(archive, settings, now, legacyDatetime);
 
     const dismissProgress = deps.toast.loading(
@@ -136,7 +147,7 @@ export async function zipOnClicked(
     }
 
     const dataUrl = await blobToDataUrl(blob);
-    const result = await deps.sendDownloadZip(dataUrl, outerFilename);
+    const result = await deps.sendDownloadZip(dataUrl, outerFilename, historyKey);
     if (!result.ok) throw new Error(result.error ?? "zip download failed");
 
     const suffix = entries.length === 1 ? "item" : "items";
@@ -147,9 +158,9 @@ export async function zipOnClicked(
   }
 }
 
-function readPostId(info: Record<string, unknown>): string {
+function readPostId(info: Record<string, unknown>): string | undefined {
   if (typeof info.id === "string" && info.id.length > 0) return info.id;
   if (typeof info.pk === "string" && info.pk.length > 0) return info.pk;
   if (typeof info.code === "string" && info.code.length > 0) return info.code;
-  return "post";
+  return undefined;
 }

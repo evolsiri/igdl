@@ -67,6 +67,7 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
   const sectionNode = getSectionNode(target);
   const pathnameArr = window.location.pathname.split("/");
   const pk = pathnameArr[3];
+  const storyId = pathnameArr[4]?.split("_")[0];
 
   let { index: mediaIndex } = getStoryProgress(target);
 
@@ -85,6 +86,7 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
           id: reel.id,
           index: reel.itemCount > 1 ? mediaIndex + 1 : undefined,
           type: "highlight",
+          storyId,
         },
         saveAs,
       );
@@ -135,6 +137,7 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
           datetime: postTime ? dayjs(postTime) : undefined,
           id: getMediaName(url),
           type: "highlight",
+          storyId,
         },
         saveAs,
       );
@@ -146,7 +149,6 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
   };
 
   try {
-    const storyId = pathnameArr[4]?.split("_")[0];
     // Tier A — XHR cache. Populated by MediaCacheService.ingestXhrSnapshot
     // from intercepted `/graphql/query` responses. Source of truth when
     // present.

@@ -230,3 +230,14 @@ export const DarkMode: Story = {
     }
   }
 };
+
+export const SkipPreviouslyDownloaded: Story = {
+  args: { settings: { ...SETTINGS_DEFAULTS } },
+  play: async ({ canvasElement, args }) => {
+    const toggle = within(canvasElement).getByRole("checkbox", { name: "Skip previously downloaded" });
+    await expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    await expect(toggle).toBeChecked();
+    await expect(args.onPatch).toHaveBeenCalledWith({ skipPreviouslyDownloaded: true });
+  },
+};

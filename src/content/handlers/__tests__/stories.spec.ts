@@ -698,7 +698,7 @@ describe("story selection", () => {
     vi.mocked(getStoryMediaInfo).mockResolvedValueOnce({ pk: "123", video_versions: [{ url }] });
     await storyOnClicked(button, true);
     expect(getStoryMediaInfo).toHaveBeenCalledWith("123");
-    expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({ url }), true);
+    expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({ url, storyId: "123" }), true);
   });
 
   it("matches composite story IDs in server-rendered data", async () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const hasDownloaded = vi.hoisted(() => vi.fn());
 const queue = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({
   success: vi.fn(() => () => undefined),
@@ -13,7 +14,7 @@ vi.mock("../../services/download/download", () => ({
   createDownloadService: () => ({ queue }),
 }));
 vi.mock("../../services/settings/settings", () => ({
-  createSettingsService: () => ({}),
+  createSettingsService: () => ({ hasDownloaded }),
 }));
 vi.mock("../../services/toast/toast", () => ({
   createToastService: () => toast,
@@ -24,9 +25,12 @@ vi.mock("../flow/download", async (importOriginal) => ({
 }));
 
 import { downloadViaFlow, referenceTypeToCanonical, reportVp9Lookup } from "../downloadBridge";
+import { storageCache } from "../extractors/storage";
 import { handleDownloadClick } from "../flow/download";
 
 afterEach(() => {
+  storageCache.canonical.skipPreviouslyDownloaded = false;
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -200,4 +204,82 @@ describe("reportVp9Lookup", () => {
     done();
     expect(dismiss).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("repeat downloads", () => {
+  const params = { url: "https://cdn.example/media.jpg?sig=old", shortcode: "ABC", type: "post" as const };
+  it.each([false, true])("cancel stops the download before routing (Save As %s)", async saveAs => {
+    storageCache.canonical.skipPreviouslyDownloaded = true;
+    hasDownloaded.mockResolvedValue(true);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    if (saveAs) queue.mockResolvedValue({ ok: true });
+    await downloadViaFlow(params, saveAs);
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/already been downloaded.*download it again/i));
+    expect(handleDownloadClick).not.toHaveBeenCalled();
+    expect(queue).not.toHaveBeenCalled();
+  });
+  it("tracks the same slide across signed URLs and allows an explicit repeat", async () => {
+    storageCache.canonical.skipPreviouslyDownloaded = true;
+    hasDownloaded.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await downloadViaFlow(params);
+    await downloadViaFlow({ ...params, url: params.url.replace("old", "new"), index: 1 });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(handleDownloadClick).toHaveBeenCalledTimes(2);
+    const key = hasDownloaded.mock.calls[0][0];
+    expect(key).toBeTruthy();
+    expect(hasDownloaded.mock.calls[1][0]).toBe(key);
+    expect(vi.mocked(handleDownloadClick).mock.calls[1][0][0].historyKey).toBe(key);
+  });
+  it("leaves history untouched while disabled", async () => {
+    await downloadViaFlow(params);
+    expect(hasDownloaded).not.toHaveBeenCalled();
+    expect(vi.mocked(handleDownloadClick).mock.calls[0][0][0].historyKey).toBeUndefined();
+  });
+});
+
+it("distinguishes carousel slides and recognizes a story when its position changes", async () => {
+  storageCache.canonical.skipPreviouslyDownloaded = true;
+  hasDownloaded.mockResolvedValue(false);
+  const params = { url: "https://cdn.example/a", shortcode: "ABC", type: "post" as const };
+  await downloadViaFlow(params);
+  await downloadViaFlow({ ...params, index: 2 });
+  await downloadViaFlow({ ...params, type: "reel" });
+  await downloadViaFlow({ ...params, type: "story", index: 3 });
+  await downloadViaFlow({ ...params, type: "highlight", index: 1 });
+  const keys = hasDownloaded.mock.calls.map(([key]) => key);
+  expect(keys).toHaveLength(5);
+  expect(keys[0]).not.toBe(keys[1]);
+  expect(keys[0]).toBe(keys[2]);
+  expect(keys[3]).toBe(keys[4]);
+});
+
+it("distinguishes new profile photos and ignores renewed CDN signatures", async () => {
+  storageCache.canonical.skipPreviouslyDownloaded = true;
+  hasDownloaded.mockResolvedValue(false);
+  const params = { id: "alice", type: "post" as const };
+  for (const name of ["old.jpg?sig=1", "old.jpg?sig=2", "new.jpg?sig=1"]) {
+    await downloadViaFlow({ ...params, url: "https://cdn.example/" + name });
+  }
+  const keys = hasDownloaded.mock.calls.map(([key]) => key);
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[0]).not.toBe(keys[2]);
+});
+
+it("keeps slides with unknown positions separate when they share a permalink", async () => {
+  storageCache.canonical.skipPreviouslyDownloaded = true;
+  hasDownloaded.mockResolvedValue(false);
+  const params = { shortcode: "ABC", useUrlForHistory: true, type: "post" as const };
+  await downloadViaFlow({ ...params, url: "https://cdn.example/a.jpg" });
+  await downloadViaFlow({ ...params, url: "https://cdn.example/b.jpg" });
+  expect(hasDownloaded.mock.calls[0][0]).not.toBe(hasDownloaded.mock.calls[1][0]);
+});
+
+it("recognizes a story link after its shortcode and CDN URL disappear", async () => {
+  storageCache.canonical.skipPreviouslyDownloaded = true;
+  hasDownloaded.mockResolvedValue(false);
+  await downloadViaFlow({ type: "highlight", shortcode: "B7", url: "https://cdn.example/a.mp4" });
+  await downloadViaFlow({ type: "story", storyId: "123", id: "new-blob-id", url: "data:video/mp4;base64,AA==" });
+  expect(hasDownloaded.mock.calls[0][0]).toBe(hasDownloaded.mock.calls[1][0]);
 });

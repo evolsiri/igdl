@@ -11,6 +11,8 @@ export type MediaType = "post" | "reel" | "story" | "highlight" | "avatar" | "th
  * produces N resources for a single user click on an N-item carousel.
  */
 export interface MediaResource {
+  /** Local history identifier for a download that the user chose to track. */
+  historyKey?: string;
   /** Final downloadable URL. Instagram signs most URLs and they expire on the order of minutes to hours. */
   url: string;
   /** Instagram media id — interpolated into the filename via the `{id}` placeholder. */

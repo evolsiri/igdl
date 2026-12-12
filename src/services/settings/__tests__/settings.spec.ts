@@ -503,3 +503,23 @@ describe("migrate()", () => {
     expect(out.theme).toBe("light");
   });
 });
+
+it("enables duplicate prompts only for an explicit boolean setting", () => {
+  expect(SETTINGS_DEFAULTS.skipPreviouslyDownloaded).toBe(false);
+  expect(normalize({}).skipPreviouslyDownloaded).toBe(false);
+  expect(normalize({ skipPreviouslyDownloaded: "true" }).skipPreviouslyDownloaded).toBe(false);
+  expect(normalize({ skipPreviouslyDownloaded: true }).skipPreviouslyDownloaded).toBe(true);
+});
+
+it("clears both completed and pending download history on Reset everything", async () => {
+  const { service, storage } = setup();
+  await storage.set("other-data", "keep");
+  await service.trackPendingDownload(1, "first");
+  await service.finishTrackedDownload(1, true);
+  await service.trackPendingDownload(2, "second");
+  await service.resetAll();
+  await service.finishTrackedDownload(2, true);
+  expect(await service.hasDownloaded("first")).toBe(false);
+  expect(await service.hasDownloaded("second")).toBe(false);
+  expect(await storage.get("other-data")).toBe("keep");
+});

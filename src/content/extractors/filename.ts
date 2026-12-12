@@ -9,9 +9,21 @@ export interface DownloadParams {
   index?: number;
   fullName?: string;
   shortcode?: string;
+  useUrlForHistory?: boolean;
+  storyId?: string;
   type?: MediaType;
   /** VP9 rendition to download in place of `url` — see `resolveReelVp9`. */
   vp9?: DashRendition;
+}
+
+export function shortcodeToMediaId(shortcode: string): string | null {
+  if (!/^[A-Za-z0-9_-]{1,11}$/.test(shortcode)) return null;
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let mediaId = 0n;
+  for (const char of shortcode) {
+    mediaId = mediaId * 64n + BigInt(alphabet.indexOf(char));
+  }
+  return mediaId.toString();
 }
 
 /**

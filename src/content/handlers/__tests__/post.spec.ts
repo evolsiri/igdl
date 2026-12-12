@@ -176,3 +176,17 @@ describe("postOnClicked — a reel shown as a feed post", () => {
     );
   });
 });
+
+it("uses the visible file for duplicate checks when carousel controls are missing", async () => {
+  const target = mountArticle();
+  const article = target.closest("article")!;
+  article.insertAdjacentHTML("beforeend",
+    '<a href="/alice/p/CODE/">Post</a><ul><li class="slide" style=""><img src="https://cdn.example/second.jpg"></li></ul>');
+  const bounds = new DOMRect(0, 0, 250, 250);
+  article.getBoundingClientRect = () => bounds;
+  article.querySelector("img")!.getBoundingClientRect = () => bounds;
+  await postOnClicked(target);
+  expect(downloadViaFlow).toHaveBeenCalledWith(expect.objectContaining({
+    url: "https://cdn.example/second.jpg", shortcode: "CODE", useUrlForHistory: true,
+  }), false);
+});

@@ -577,7 +577,7 @@ describe("keeping the background alive while a download is pending", () => {
       dataUrl: "data:application/zip;base64,UEsDBA==",
       filename: "alice.zip",
       saveAs: true,
-    });
+    }, setup().deps);
     await vi.advanceTimersByTimeAsync(45_000);
     expect(getPlatformInfo).toHaveBeenCalledTimes(4);
 
@@ -610,7 +610,7 @@ describe("error text returned across the boundary", () => {
       type: "DOWNLOAD_ZIP",
       dataUrl: "data:application/zip;base64,UEsDBA==",
       filename: "alice.zip",
-    });
+    }, setup().deps);
 
     expect(response.ok).toBe(false);
     if (!response.ok) {
@@ -628,7 +628,7 @@ describe("error text returned across the boundary", () => {
       type: "DOWNLOAD_ZIP",
       dataUrl: "data:application/zip;base64,UEsDBA==",
       filename: "alice.zip",
-    });
+    }, setup().deps);
     expect(response).toEqual({ ok: false, error: "Download canceled by the user" });
   });
 });
@@ -676,7 +676,7 @@ describe("data: URLs from content scripts, where the browser rejects them (Firef
       dataUrl: "data:application/zip;base64,UEsDBA==",
       filename: "alice-ABC.zip",
       saveAs: true,
-    });
+    }, setup().deps);
 
     expect(response).toEqual({ ok: true, data: { downloadId: 77 } });
     expect(chrome.downloads.download).toHaveBeenCalledWith({
@@ -729,7 +729,7 @@ describe("data: URLs from content scripts, where the browser rejects them (Firef
       dataUrl: "data:application/zip;base64,UEsDBA==",
       filename: "alice-ABC.zip",
       saveAs: true,
-    });
+    }, setup().deps);
 
     expect(response).toEqual({ ok: false, error: "Download canceled by the user" });
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:moz-extension://uuid/1");
@@ -756,7 +756,7 @@ describe("data: URLs from content scripts, where the browser rejects them (Firef
       type: "DOWNLOAD_ZIP",
       dataUrl: "data:application/zip;base64,UEsDBA==",
       filename: "alice-ABC.zip",
-    });
+    }, setup().deps);
 
     // The download has started; losing the cleanup hook must not turn it into a failure.
     expect(response).toEqual({ ok: true, data: { downloadId: 77 } });
@@ -770,7 +770,7 @@ describe("handleDownloadZip", () => {
       dataUrl: "blob:https://www.instagram.com/abc-123",
       filename: "instagram/alice/zip.zip",
       saveAs: true,
-    });
+    }, setup().deps);
 
     expect(response.ok).toBe(false);
     if (!response.ok) {
@@ -786,7 +786,7 @@ describe("handleDownloadZip", () => {
       dataUrl: "data:application/zip;base64,UEsDBA==",
       filename: "instagram/alice/zip.zip",
       saveAs: true,
-    });
+    }, setup().deps);
 
     expect(response.ok).toBe(true);
     expect(chrome.downloads.download).toHaveBeenCalledWith(
@@ -797,4 +797,33 @@ describe("handleDownloadZip", () => {
       }),
     );
   });
+});
+
+it("records completed transfers across background restarts and preserves earlier successes", async () => {
+  const { deps, storage } = setup();
+  await deps.settings.patch({ skipPreviouslyDownloaded: true });
+  const search = vi.fn().mockResolvedValue([{ state: "in_progress" }]);
+  Object.assign(chrome.downloads, { search });
+  const message = standardReelMessage();
+  const key = "ig:REEL1:1";
+  const resource = { ...message.resource, historyKey: key };
+  const response = await handleDownloadMedia({ ...message, resource }, deps);
+  expect(response.ok).toBe(true);
+  const restarted = createSettingsService({ storage });
+  expect(await restarted.hasDownloaded(key)).toBe(false);
+  await restarted.finishTrackedDownload(77, true);
+  expect(await restarted.hasDownloaded(key)).toBe(true);
+  await restarted.trackPendingDownload(78, key);
+  await restarted.finishTrackedDownload(78, false);
+  expect(await restarted.hasDownloaded(key)).toBe(true);
+});
+
+it("records a ZIP that has already finished when the browser returns its ID", async () => {
+  const { deps } = setup();
+  await deps.settings.patch({ skipPreviouslyDownloaded: true });
+  Object.assign(chrome.downloads, { search: vi.fn().mockResolvedValue([{ state: "complete" }]) });
+  const result = await handleDownloadZip({ type: "DOWNLOAD_ZIP", filename: "post.zip",
+    dataUrl: "data:application/zip;base64,YQ==", historyKey: "zip:ABC" }, deps);
+  expect(result.ok).toBe(true);
+  expect(await deps.settings.hasDownloaded("zip:ABC")).toBe(true);
 });
