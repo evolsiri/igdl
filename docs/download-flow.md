@@ -102,8 +102,9 @@ After interpolation:
 1. Leading and trailing `-_.` separators are stripped.
 2. Repeated `-` or `_` runs are collapsed.
 3. The name is sanitized via `sanitizeFilename()`.
-4. If a nonempty pattern omits `{index}`, the carousel indexing setting can add the position to the end of the name.
-5. The extension is lowercased; `.jpeg` → `.jpg` if `replaceJpegWithJpg` is on.
+4. For Instagram carousels, the indexing setting adds the position if the pattern produces a name and omits `{index}`. To include the position on Threads, use `{index}` in the pattern.
+5. The extension uses lowercase letters. If `replaceJpegWithJpg` is on, `.jpeg` becomes `.jpg`.
+6. The filename can contain up to 255 UTF-8 bytes. IGDL keeps the extension and the carousel position when it shortens a name. For duplicate names in a ZIP file, it reserves space for the numbered suffix.
 
 `resolveDirectory(username, settings)` returns the user's per-profile directory (case-insensitive match) or `settings.defaultDownloadDirectory`. `buildFullPath()` joins them — the result is what `chrome.downloads.download` receives in `filename` and is interpreted relative to the browser's Downloads folder.
 

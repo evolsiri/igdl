@@ -91,7 +91,7 @@ export function FilenameCard({ settings, onPatch }: Props) {
     const field = input.current!;
     const start = complete ? anchor : field.selectionStart ?? field.value.length;
     let end = field.selectionEnd ?? start;
-    if (complete) end += field.value.slice(end).match(/^[a-z_]*\}?/i)?.[0].length ?? 0;
+    if (complete) end += field.value.slice(end).match(/^[a-z_]*\}/i)?.[0].length ?? 0;
     const before = field.value.slice(0, start);
     const after = field.value.slice(end);
     const prefix = token && !complete && before && !before.endsWith(separator) && !before.endsWith("{") ? separator : "";

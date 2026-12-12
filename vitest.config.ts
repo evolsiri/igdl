@@ -1,4 +1,5 @@
 import preact from "@preact/preset-vite";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +24,7 @@ const unitProject = {
 const storybookProject = {
   extends: true,
   plugins: [
+    tailwindcss(),
     storybookTest({
       configDir: path.join(dirname, '.storybook')
     })

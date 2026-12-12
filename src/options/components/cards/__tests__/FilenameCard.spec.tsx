@@ -60,3 +60,22 @@ it("uses the new separator immediately while settings are saving", async () => {
   await Promise.resolve();
   expect(write).toHaveBeenLastCalledWith({ filenameTemplate: "{id}-{username}", filenameSeparator: "-" });
 });
+
+it.each([
+  ["{usholiday", "{username}_holiday"],
+  ["{us}holiday", "{username}_holiday"],
+  ["{username}holiday", "{username}_holiday"],
+])("completes a token at the caret in %s and preserves the following text", (value, expected) => {
+  const { input } = setup(value);
+  input.setSelectionRange(3, 3);
+  fireEvent.click(input);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(input.value).toBe(expected);
+});
+
+it("shows a preview within the filename byte limit", () => {
+  setup(Array(6).fill("{source}").join("_"));
+  const preview = screen.getByRole("status").textContent!;
+  expect(new TextEncoder().encode(preview).length).toBeLessThanOrEqual(255);
+  expect(preview.endsWith("_1.jpg")).toBe(true);
+});

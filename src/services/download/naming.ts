@@ -1,7 +1,7 @@
 import type { MediaResource } from "../../types/instagram";
 import type { Settings } from "../../types/settings";
 import { formatDate } from "../../utils/date";
-import { joinPath, sanitizeFilename } from "../../utils/path";
+import { fitFilename, joinPath, sanitizeFilename } from "../../utils/path";
 
 /**
  * Interpolates the filename template with resource + settings + clock-value.
@@ -29,8 +29,11 @@ export function buildFilename(
     ? new URL(resource.url).pathname.split("/").pop() : "";
   const source = sanitizeFilename((basename || "").replace(/\.[^.]+$/, "") || resource.id, true) || "instagram_media";
   const uploaded = resource.uploadedAt;
-  let ext = resource.extension.toLowerCase().replace(/^\./, "");
-  if (settings.replaceJpegWithJpg && ext === "jpeg") ext = "jpg";
+  const originalExt = resource.extension.toLowerCase().replace(/^\./, "");
+  const ext = settings.replaceJpegWithJpg && originalExt === "jpeg" ? "jpg" : originalExt;
+  const extension = `.${ext}`;
+  const templateExtension = [".{ext}", extension, `.${originalExt}`].find(suffix => template.toLowerCase().endsWith(suffix));
+  const pattern = templateExtension ? template.slice(0, -templateExtension.length) : template;
   const values: Record<string, string> = {
     source, original: source, ext,
     username: resource.username, full_name: resource.fullName ?? "",
@@ -41,14 +44,28 @@ export function buildFilename(
     upload_time: uploaded == null ? "" : formatDate(uploaded, "HH-mm-ss"),
     datetime: settings.enableDatetimeFormat ? formatDate(legacyDatetime, settings.datetimeFormat) : "",
   };
-  const rendered = template.replace(/\{(\w+)\}/g, (_, key: string) => Object.hasOwn(values, key) ? values[key] : "");
-  const usesSource = /\{(?:source|original)\}/.test(template);
-  let name = sanitizeFilename(rendered.replace(/^[-_.\s]+|[-_.\s]+$/g, "").replace(/-{2,}/g, "-"), usesSource);
-  if (name.toLowerCase().endsWith(`.${ext}`)) name = name.slice(0, -(ext.length + 1));
-  if (name && resource.index !== undefined && settings.useCarouselIndexing && !template.includes("{index}")) {
-    name += `_${resource.index}`;
+  const usesSource = /\{(?:source|original)\}/.test(pattern);
+  function render(part: string): string {
+    const expanded = part.replace(/\{(\w+)\}/g, (_, key: string) => Object.hasOwn(values, key) ? values[key] : "");
+    return sanitizeFilename(expanded.replace(/^[-_.\s]+|[-_.\s]+$/g, "").replace(/-{2,}/g, "-"), usesSource);
   }
-  return `${name || source}.${ext}`;
+
+  const name = render(pattern);
+  const indexAt = pattern.indexOf("{index}");
+  if (name && values.index && indexAt < 0 && settings.useCarouselIndexing && resource.type !== "threads") {
+    return fitFilename(name, `_${values.index}${extension}`);
+  }
+  const filename = fitFilename(name || source, extension);
+  if (values.index && indexAt >= 0 && filename.length < name.length + extension.length) {
+    // Keep the first explicit index if the byte limit cuts it off.
+    const throughIndex = render(pattern.slice(0, indexAt + "{index}".length));
+    if (throughIndex.length > filename.length - extension.length) {
+      const beforeIndex = throughIndex.slice(0, -values.index.length);
+      const separator = beforeIndex.match(/[-_. ]$/)?.[0] ?? "";
+      return fitFilename(beforeIndex, separator + values.index + extension);
+    }
+  }
+  return filename;
 }
 
 /**

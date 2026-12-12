@@ -161,7 +161,7 @@ export function DownloadsCard({ settings, onPatch }: DownloadsCardProps) {
       render: () => (
         <Toggle
           label="Index carousel items"
-          description="Adds the position to a custom filename when the pattern omits {index}."
+          description="Adds the Instagram carousel position when the filename pattern omits {index}."
           checked={settings.useCarouselIndexing}
           onChange={(v) => onPatch({ useCarouselIndexing: v })}
           resetValue={SETTINGS_DEFAULTS.useCarouselIndexing}

@@ -1,4 +1,5 @@
 import { zip as fflateZip, type Zippable } from "fflate";
+import { fitFilename } from "../../utils/path";
 
 /** One source file to add to the zip: a remote URL and its desired inner filename. */
 export interface ZipEntry {
@@ -70,12 +71,12 @@ export function createZipService(options: ZipServiceOptions = {}): ZipService {
               `ZipService.build: fetch ${entry.url} returned ${response.status}`,
             );
           }
-          let filename = entry.filename;
-          const dot = filename.lastIndexOf(".");
-          const stem = dot < 0 ? filename : filename.slice(0, dot);
-          const extension = dot < 0 ? "" : filename.slice(dot);
+          const dot = entry.filename.lastIndexOf(".");
+          const stem = dot < 0 ? entry.filename : entry.filename.slice(0, dot);
+          const extension = dot < 0 ? "" : entry.filename.slice(dot);
+          let filename = fitFilename(stem, extension);
           for (let n = 2; Object.hasOwn(fileMap, filename); n++) {
-            filename = `${stem}_${n}${extension}`;
+            filename = fitFilename(stem, `_${n}${extension}`);
           }
           fileMap[filename] = [
             new Uint8Array(await response.arrayBuffer()),

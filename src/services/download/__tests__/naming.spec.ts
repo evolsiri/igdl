@@ -167,3 +167,31 @@ it("keeps the extension after the automatic carousel index", () => {
   expect(buildFilename(makeResource({ index: 3 }), makeSettings({ filenameTemplate: "{username}.{ext}" }), FIXED))
     .toBe("alice_3.jpg");
 });
+
+it.each(["{full_name}", "{full_name}_{index}", "{full_name}_{index}-{username}"])(
+  "keeps the carousel position and extension within the UTF-8 byte limit for %s", pattern => {
+    const result = buildFilename(makeResource({ fullName: "📷".repeat(100), index: 12 }),
+      makeSettings({ filenameTemplate: pattern }), FIXED);
+    expect(result).toBe("📷".repeat(62) + "_12.jpg");
+  },
+);
+
+it.each(["{username}", "{username}.{ext}", "{username}.JPG", "{username}.jpeg"])(
+  "preserves the full username in %s", pattern => {
+    expect(buildFilename(makeResource({ username: "alice.jpg", index: 2 }),
+      makeSettings({ filenameTemplate: pattern }), FIXED)).toBe("alice.jpg_2.jpg");
+  },
+);
+
+it("keeps an explicit index at the start of a long filename", () => {
+  const result = buildFilename(makeResource({ fullName: "📷".repeat(100), index: 12 }),
+    makeSettings({ filenameTemplate: "{index}_{full_name}" }), FIXED);
+  expect(result).toBe("12_" + "📷".repeat(62) + ".jpg");
+});
+
+it.each([["{username}", "alice.jpg"], ["{index}-{username}", "2-alice.jpg"]])(
+  "keeps the Threads carousel position explicit in %s", (pattern, expected) => {
+    expect(buildFilename(makeResource({ type: "threads", index: 2 }),
+      makeSettings({ filenameTemplate: pattern }), FIXED)).toBe(expected);
+  },
+);

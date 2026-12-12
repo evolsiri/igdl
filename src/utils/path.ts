@@ -6,6 +6,16 @@
 // eslint-disable-next-line no-control-regex -- control chars are intentionally part of this class
 const ILLEGAL_FILENAME_CHARS = /[<>:"/\\|?*\u0000-\u001F]/g;
 
+const utf8 = new TextEncoder();
+const MAX_FILENAME_BYTES = 255;
+
+/** Keep the suffix when the filename exceeds the byte limit. */
+export function fitFilename(stem: string, suffix: string): string {
+  const buffer = new Uint8Array(MAX_FILENAME_BYTES - utf8.encode(suffix).length);
+  const { read } = utf8.encodeInto(stem, buffer);
+  return stem.slice(0, read) + suffix;
+}
+
 /**
  * Joins path segments with `/`, collapsing duplicate separators and trimming
  * surrounding whitespace. Empty segments are skipped. The result has no

@@ -26,12 +26,15 @@ export const EditPattern: StoryObj<typeof FilenameCard> = {
 };
 
 export const LongPattern: StoryObj<typeof FilenameCard> = {
+  decorators: [Story => <div class="flex w-[1050px] justify-center"><Story /></div>],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByRole("combobox", { name: "Naming pattern" }) as HTMLInputElement;
     const field = canvas.getByRole("button", { name: "Clear pattern" }).parentElement!;
     const fieldWidth = field.clientWidth;
     const inputWidth = input.clientWidth;
+    const card = canvas.getByRole("region", { name: "Filename" });
+    await expect(card.getBoundingClientRect().width).toBeLessThan(card.parentElement!.clientWidth);
     const source = canvas.getByRole("button", { name: "Source" });
     input.setSelectionRange(input.value.length, input.value.length);
     for (let i = 0; i < 20; i++) await userEvent.click(source);
