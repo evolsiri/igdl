@@ -54,6 +54,7 @@ interface PostUrlResult {
   url: string | null | undefined;
   res?: Record<string, unknown> | null;
   mediaIndex?: number;
+  useUrlForHistory?: boolean;
 }
 
 async function postGetUrl(articleNode: HTMLElement): Promise<PostUrlResult | null> {
@@ -113,7 +114,7 @@ async function postGetUrl(articleNode: HTMLElement): Promise<PostUrlResult | nul
           const rect = item.getBoundingClientRect();
           if (rect.width > 0 && rect.x >= x && rect.right <= right) {
             url = item.getAttribute("src");
-            return { url };
+            return { url, useUrlForHistory: true };
           }
         }
         return null;
@@ -181,6 +182,7 @@ export async function postOnClicked(target: HTMLAnchorElement, saveAs = false): 
       await downloadViaFlow(
         {
           url,
+          useUrlForHistory: data.useUrlForHistory,
           username: posterName,
           fullName: res?.fullName as string | undefined,
           shortcode: permalink?.code ?? res?.code as string | undefined,

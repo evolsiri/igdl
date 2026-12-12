@@ -15,6 +15,9 @@ interface SettingsService {
   addProfile(input: AddProfileInput): Promise<ProfileDirEntry>;
   updateProfile(username: string, fields: UpdateProfileInput): Promise<ProfileDirEntry>;
   deleteProfile(username: string): Promise<void>;
+  hasDownloaded(key: string): Promise<boolean>;
+  trackPendingDownload(id: number, key: string): Promise<void>;
+  finishTrackedDownload(id: number, completed: boolean): Promise<void>;
   incrementDownload(username: string): Promise<void>;
   setProfileDirectoriesSort(sort: ProfileDirectoriesSort): Promise<void>;
 
@@ -52,6 +55,8 @@ Singleton-per-context. The background instantiates one in `src/background/chrome
 ## Storage
 
 Backed by `chrome.storage.local["igdl_settings"]` via the `KvStorage` adapter at `src/services/settings/storage.ts`. The adapter is the only place in the codebase that calls `chrome.storage.*`. Tests inject `inMemoryStorage()` from the same file.
+
+When **Skip previously downloaded** is on, IGDL keeps a local record for each completed item. A pending record links the item to its browser download ID. Completion creates the item record. Erasing an unfinished download removes its pending record. Settings exports contain only the settings. **Reset everything** also clears download history.
 
 The schema lives in `src/services/settings/schema.ts`:
 - `SETTINGS_DEFAULTS` — the source of truth for default values.

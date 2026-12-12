@@ -17,6 +17,7 @@
  */
 
 import { reportFailure } from "../downloadBridge";
+import { shortcodeToMediaId } from "./filename";
 import { sendMessage } from "../../utils/messages";
 
 export async function openInNewTab(url: string): Promise<void> {
@@ -91,16 +92,6 @@ export function findMediaId(postId: string, isKnownPost = false): string | null 
     if (storyId) return storyId;
   }
   return shortcodeToMediaId(postId);
-}
-
-function shortcodeToMediaId(shortcode: string): string | null {
-  if (!/^[A-Za-z0-9_-]{1,11}$/.test(shortcode)) return null;
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  let mediaId = 0n;
-  for (const char of shortcode) {
-    mediaId = mediaId * 64n + BigInt(alphabet.indexOf(char));
-  }
-  return mediaId.toString();
 }
 
 export function getImgOrVideoUrl(item: Record<string, unknown>): string | null {

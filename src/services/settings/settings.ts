@@ -9,6 +9,8 @@ import { chromeStorageLocal, type KvStorage } from "./storage";
 
 /** Storage key for the single settings blob. */
 export const SETTINGS_KEY = "igdl_settings";
+const DOWNLOADED = "igdl_downloaded:";
+const PENDING = "igdl_pending:";
 
 export interface SettingsServiceOptions {
   /** Custom storage adapter. Defaults to `chromeStorageLocal()`. Tests should inject `inMemoryStorage()`. */
@@ -32,6 +34,19 @@ export interface UpdateProfileInput {
 }
 
 export interface SettingsService {
+  /** Check the local record for a completed download.
+   * @example await service.hasDownloaded("ig:ABC:1")
+   */
+  hasDownloaded(key: string): Promise<boolean>;
+  /** Link a browser download to the item until the transfer finishes.
+   * @example await service.trackPendingDownload(42, "ig:ABC:1")
+   */
+  trackPendingDownload(id: number, key: string): Promise<void>;
+  /** Remember a completed item or discard an erased transfer.
+   * @example await service.finishTrackedDownload(42, true)
+   */
+  finishTrackedDownload(id: number, completed: boolean): Promise<void>;
+
   /**
    * Returns the current settings, normalized through the schema migration.
    * If storage has no prior blob, returns a fresh copy of SETTINGS_DEFAULTS.
@@ -183,6 +198,20 @@ export function createSettingsService(options: SettingsServiceOptions = {}): Set
   }
 
   return {
+    async hasDownloaded(key) {
+      return (await storage.get(DOWNLOADED + key)) === true;
+    },
+    async trackPendingDownload(id, key) {
+      await storage.set(PENDING + id, key);
+    },
+    async finishTrackedDownload(id, completed) {
+      const pending = PENDING + id;
+      const key = await storage.get<string>(pending);
+      if (!key) return;
+      if (completed) await storage.set(DOWNLOADED + key, true);
+      await storage.remove(pending);
+    },
+
     async get() {
       return load();
     },
@@ -307,6 +336,8 @@ export function createSettingsService(options: SettingsServiceOptions = {}): Set
 
     async resetAll() {
       await save({ ...SETTINGS_DEFAULTS });
+      const keys = await storage.keys();
+      await storage.removeMany(keys.filter(key => key.startsWith(DOWNLOADED) || key.startsWith(PENDING)));
     },
 
     subscribe(listener) {

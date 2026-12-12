@@ -16,6 +16,7 @@ export interface KvStorage {
   set<T>(key: string, value: T): Promise<void>;
   remove(key: string): Promise<void>;
   removeMany(keys: string[]): Promise<void>;
+  keys(): Promise<string[]>;
   /** Subscribes to storage-change events from this adapter's backing store. Returns an unsubscribe function. */
   onChanged(listener: (changes: StorageChangeSet) => void): () => void;
 }
@@ -34,6 +35,9 @@ export function chromeStorageLocal(): KvStorage {
   }
   const area = chrome.storage.local;
   return {
+    async keys() {
+      return area.getKeys ? area.getKeys() : Object.keys(await area.get(null));
+    },
     async get<T>(key: string): Promise<T | undefined> {
       const result = await area.get(key);
       return result[key] as T | undefined;
@@ -77,6 +81,9 @@ export function inMemoryStorage(initial: Record<string, unknown> = {}): KvStorag
   }
 
   return {
+    async keys() {
+      return Array.from(store.keys());
+    },
     async get<T>(key: string): Promise<T | undefined> {
       return store.get(key) as T | undefined;
     },

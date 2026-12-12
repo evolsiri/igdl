@@ -59,6 +59,7 @@ class StorageCache {
       defaultDownloadDirectory: "instagram",
       prefix: "instagram",
       alwaysPromptSaveAs: false,
+      skipPreviouslyDownloaded: false,
       filenameTemplate: "{username}-{id}-{datetime}",
       filenameSeparator: "_",
       datetimeFormat: "YYYYMMDD_HHmmss",

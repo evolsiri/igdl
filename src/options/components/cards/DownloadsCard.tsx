@@ -105,6 +105,19 @@ export function DownloadsCard({ settings, onPatch }: DownloadsCardProps) {
       ),
     },
     {
+      key: "skipPreviouslyDownloaded",
+      tokens: "skip previously downloaded duplicate repeat history confirm",
+      render: () => (
+        <Toggle
+          label="Skip previously downloaded"
+          description="Remember completed downloads on this device while enabled. Ask before downloading the same item again."
+          checked={settings.skipPreviouslyDownloaded}
+          onChange={(v) => onPatch({ skipPreviouslyDownloaded: v })}
+          resetValue={SETTINGS_DEFAULTS.skipPreviouslyDownloaded}
+        />
+      ),
+    },
+    {
       key: "datetimeFormat",
       tokens: "datetime format date time dayjs YYYY MM DD HH mm ss",
       render: () => (

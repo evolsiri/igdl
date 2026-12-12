@@ -81,6 +81,12 @@ The click-to-file trace. Every download — from the feed, a reel, a story, a hi
 | Filename + path | `src/services/download/naming.ts:buildFullPath` |
 | Profile counter bump | `src/services/settings/settings.ts:incrementDownload` |
 
+## Repeat downloads
+
+**Skip previously downloaded** is off by default. When it is on, IGDL asks for confirmation before it downloads an item in its local history. Cancel stops the request. Confirm continues with the usual directory and Save As settings.
+
+IGDL records an item when the browser completes the download. Each carousel slide and the ZIP archive have separate records. A change to the filename pattern does not affect these records. **Reset everything** clears the history.
+
 ## Filename templating
 
 `buildFilename()` in `src/services/download/naming.ts` interpolates the user's template, which defaults to `{username}-{id}-{datetime}`:

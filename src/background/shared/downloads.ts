@@ -85,6 +85,9 @@ export async function handleDownloadMedia(
         vp9File ?? (await mintDownloadUrl(message.resource.url)),
         { filename, saveAs: message.saveAs ?? settings.alwaysPromptSaveAs },
       );
+      if (settings.skipPreviouslyDownloaded && message.resource.historyKey) {
+        await trackDownload(downloadId, message.resource.historyKey, deps);
+      }
       await deps.settings.incrementDownload(message.resource.username);
       return {
         ok: true as const,
@@ -113,23 +116,38 @@ export async function handleDownloadMedia(
  * to keep the SW boundary's URL-shape contract symmetric.
  *
  * @example
- * const r = await handleDownloadZip({ type: "DOWNLOAD_ZIP", dataUrl, filename });
+ * const r = await handleDownloadZip({ type: "DOWNLOAD_ZIP", dataUrl, filename }, deps);
  * if (r.ok) console.log("queued", r.data.downloadId);
  */
 export async function handleDownloadZip(
   message: DownloadZipMessage,
+  deps: BackgroundDeps,
 ): Promise<MessageResponse<{ downloadId: number }>> {
   if (BLOB_URL.test(message.dataUrl)) return { ok: false, error: BLOB_URL_ERROR };
   try {
+    const historyKey = message.historyKey && (await deps.settings.get()).skipPreviouslyDownloaded
+      ? message.historyKey : undefined;
     const downloadId = await keepAlive(async () =>
       download(await mintDownloadUrl(message.dataUrl), {
         filename: message.filename,
         saveAs: message.saveAs ?? false,
       }),
     );
+    if (historyKey) await trackDownload(downloadId, historyKey, deps);
     return { ok: true, data: { downloadId } };
   } catch (err) {
     return { ok: false, error: describeError(err) };
+  }
+}
+
+async function trackDownload(id: number, key: string, deps: BackgroundDeps): Promise<void> {
+  try {
+    await deps.settings.trackPendingDownload(id, key);
+    // Small files can finish before the browser returns the download ID.
+    const [item] = await chrome.downloads.search({ id });
+    if (!item || item.state === "complete") await deps.settings.finishTrackedDownload(id, !!item);
+  } catch (err) {
+    console.warn("[igdl] Could not record download history", err);
   }
 }
 

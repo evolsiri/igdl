@@ -10,7 +10,8 @@ import {
   type DownloadFlowDeps,
 } from "./flow/download";
 import type { DownloadParams } from "./extractors/filename";
-import { inferExtension } from "./extractors/filename";
+import { inferExtension, shortcodeToMediaId } from "./extractors/filename";
+import { storageCache } from "./extractors/storage";
 import { createShadowMount, type ShadowMount } from "./modals/mount";
 
 /**
@@ -38,11 +39,11 @@ const vp9InFlight = new Set<string>();
  * string carries the CDN signature, which can differ between two responses
  * that describe the same file.
  */
-function inFlightKey(videoUrl: string): string {
+function mediaUrlPath(url: string): string {
   try {
-    return new URL(videoUrl).pathname;
+    return new URL(url).pathname;
   } catch {
-    return videoUrl;
+    return url;
   }
 }
 
@@ -90,13 +91,37 @@ export function referenceTypeToCanonical(t: string | undefined): MediaType {
   }
 }
 
+export async function confirmRepeatDownload(key: string): Promise<boolean> {
+  const deps = getFlowDeps();
+  try {
+    return !(await deps.settings.hasDownloaded(key)) ||
+      window.confirm("This item has already been downloaded. Download it again?");
+  } catch {
+    deps.toast.failure("Could not check download history. Please try again.");
+    return false;
+  }
+}
+
+function mediaHistoryKey(resource: MediaResource, params: DownloadParams): string {
+  const { shortcode, type, url, index, id } = resource;
+  if (type === "story" || type === "highlight") {
+    const itemId = params.storyId || (shortcode && (shortcodeToMediaId(shortcode) ?? shortcode));
+    if (itemId) return `story:${itemId}`;
+  }
+  if (shortcode && !params.useUrlForHistory) {
+    return `${type === "threads" ? "threads" : "ig"}:${shortcode}:${index ?? 1}`;
+  }
+  if (/^https?:\/\//i.test(url)) return `file:${mediaUrlPath(url)}`;
+  return `${type}:${id}:${index ?? 1}`;
+}
+
 /**
  * Converts reference-shaped download params into our canonical MediaResource
  * and routes through `handleDownloadClick`.
  */
 export async function downloadViaFlow(params: DownloadParams, saveAs = false): Promise<void> {
   if (!params.vp9) return startFlow(params, saveAs);
-  const key = inFlightKey(params.vp9.videoUrl);
+  const key = mediaUrlPath(params.vp9.videoUrl);
   if (vp9InFlight.has(key)) {
     getFlowDeps().toast.info("VP9 download already in progress");
     return;
@@ -126,6 +151,10 @@ async function startFlow(params: DownloadParams, saveAs: boolean): Promise<void>
     isVideo: /\.mp4($|\?)|video/i.test(params.url),
     ...(params.vp9 && { vp9: params.vp9 }),
   };
+  if (storageCache.canonical.skipPreviouslyDownloaded) {
+    resource.historyKey = mediaHistoryKey(resource, params);
+    if (!await confirmRepeatDownload(resource.historyKey)) return;
+  }
   if (saveAs) {
     const deps = getFlowDeps();
     const result = await queueResource(resource, deps, { saveAs: true });

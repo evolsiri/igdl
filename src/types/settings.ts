@@ -15,6 +15,7 @@ export interface Settings {
   defaultDownloadDirectory: string;
   prefix: string;
   alwaysPromptSaveAs: boolean;
+  skipPreviouslyDownloaded: boolean;
   filenameTemplate: string;
   filenameSeparator: "_" | "-" | "." | " " | "";
   datetimeFormat: string;

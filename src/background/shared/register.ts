@@ -34,6 +34,16 @@ export function registerSharedBackground(deps: BackgroundDeps): void {
     return true;
   });
 
+  const finish = (id: number, completed: boolean) => {
+    deps.settings.finishTrackedDownload(id, completed).catch(err => {
+      console.warn("[igdl] Could not update download history", err);
+    });
+  };
+  chrome.downloads.onChanged.addListener(delta => {
+    if (delta.state?.current === "complete") finish(delta.id, true);
+  });
+  chrome.downloads.onErased.addListener(id => finish(id, false));
+
   // Startup: clear ephemeral media caches (matches reference behavior).
   chrome.runtime.onStartup.addListener(() => {
     deps.mediaCache.clearAll().catch(() => {
