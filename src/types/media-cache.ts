@@ -54,6 +54,7 @@ export type PostMedia = Record<string, PostMediaEntry>;
 
 /** A single item inside a highlight reel — reels are carousels, indexed by position. */
 export interface HighlightMediaItem {
+  shortcode?: string;
   /** Unix epoch seconds. Used to format the `{datetime}` placeholder in filenames. */
   takenAt: number;
   url: string;
@@ -63,6 +64,7 @@ export interface HighlightMediaItem {
 
 /** Highlight reel entry — `items.length >= 1`; index into `items` is the carousel position. */
 export interface HighlightReelEntry {
+  fullName?: string;
   /** Instagram-issued id including the prefix, e.g. `"highlight:18023929792378379"`. */
   id: string;
   username: string;

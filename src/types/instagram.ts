@@ -21,6 +21,9 @@ export interface MediaResource {
   username: string;
   /** 1-based position in a carousel. Omitted for single-item resources. */
   index?: number;
+  fullName?: string;
+  shortcode?: string;
+  uploadedAt?: number;
   /** Lowercase file extension without the dot (`"jpg"`, `"mp4"`). */
   extension: string;
   /** True if the resource is a video; lets callers branch on muting / controls behavior. */

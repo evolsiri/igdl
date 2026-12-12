@@ -202,3 +202,20 @@ describe("zipOnClicked", () => {
     expect(entries[1].filename).toMatch(/_2\.mp4$/);
   });
 });
+
+it("uses the download clock and publication metadata for files inside a ZIP and its archive name", async () => {
+  const info = { ...carouselInfo("alice", "42", new Date(2020, 1, 2, 9).getTime() / 1000, 2),
+    owner: { username: "alice", full_name: "Alice Example" }, code: "ABC" };
+  const deps = makeDeps({
+    getInfo: async () => info,
+    getSettings: () => ({ ...SETTINGS_DEFAULTS, filenameTemplate: "{full_name}-{shortcode}-{upload_date}-{date}-{index}" }),
+  });
+  const date = new Date();
+  const today = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+  await zipOnClicked(document.createElement("a"), deps);
+  const stem = "Alice Example-ABC-2020-02-02-" + today;
+  expect(deps.zipService.build).toHaveBeenCalledWith([
+    expect.objectContaining({ filename: stem + "-1.jpg" }), expect.objectContaining({ filename: stem + "-2.jpg" }),
+  ]);
+  expect(deps.sendDownloadZip).toHaveBeenCalledWith(expect.any(String), stem + ".zip");
+});

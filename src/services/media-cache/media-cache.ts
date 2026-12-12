@@ -217,6 +217,7 @@ export function createMediaCacheService(
         url: item.url,
         id: entry.id,
         type: "highlight" as const,
+        fullName: entry.fullName, shortcode: item.shortcode, uploadedAt: item.takenAt ? item.takenAt * 1000 : undefined,
         username: entry.username,
         index: entry.items.length > 1 ? i + 1 : undefined,
         extension: item.extension,
@@ -419,7 +420,7 @@ function parseHighlightReels(body: Record<string, unknown>): HighlightReelEntry[
       if (item) items.push(item);
     }
     if (items.length === 0) continue;
-    out.push({ id, username, items });
+    out.push({ id, username, items, fullName: typeof user?.full_name === "string" ? user.full_name : undefined });
   }
   return out;
 }
@@ -443,7 +444,7 @@ function parseHighlightItem(raw: unknown): HighlightMediaItem | null {
 
   const takenAt = typeof raw.taken_at === "number" ? raw.taken_at : 0;
   const extension = extractExtension(url, isVideo ? "mp4" : "jpg");
-  return { takenAt, url, isVideo, extension };
+  return { takenAt, url, isVideo, extension, shortcode: typeof raw.code === "string" ? raw.code : undefined };
 }
 
 function stripHighlightPrefix(id: string): string {

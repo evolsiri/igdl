@@ -128,3 +128,25 @@ body {
   outline-offset: 2px;
   transition: outline-color var(--duration-focus) var(--ease-out-swift);
 }
+
+.filename-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .5rem; }
+.filename-label { min-width: 6.5rem; font-size: .8rem; font-weight: 600; }
+:is(.filename-row, .filename-option)[data-group="Identity"] { --token-color: #4A5DF9; }
+:is(.filename-row, .filename-option)[data-group="Content"] { --token-color: #843DE0; }
+:is(.filename-row, .filename-option)[data-group="Downloaded"] { --token-color: #D62C7A; }
+:is(.filename-row, .filename-option)[data-group="Uploaded"] { --token-color: #D97706; }
+.filename-token, .filename-separator { padding: .25rem .75rem; font-size: .875rem; cursor: pointer; border: 1px solid var(--color-border); }
+.filename-token { color: color-mix(in srgb, var(--token-color) 76%, var(--color-fg)); background: color-mix(in srgb, var(--token-color) 14%, var(--color-bg)); border-color: color-mix(in srgb, var(--token-color) 55%, var(--color-bg)); }
+.filename-token:hover, .filename-token[aria-pressed="true"] { background: var(--token-color); color: white; }
+:is(.filename-row, .filename-option)[data-group="Uploaded"] .filename-token:is(:hover, [aria-pressed="true"]) { color: black; }
+.filename-separator[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-contrast); }
+.filename-overlay, .filename-input { width: 100%; padding-block: .6rem; font: .875rem/1.5 monospace; white-space: pre; }
+.filename-overlay { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.filename-input { position: relative; background: transparent; color: transparent; caret-color: var(--color-fg); }
+.filename-field:focus-within { outline: 2px solid var(--color-focus-ring); outline-offset: -2px; }
+.filename-input:focus { outline: none; }
+.filename-input::placeholder { color: var(--color-muted); }
+.filename-known { text-decoration: underline; text-decoration-color: var(--color-muted); text-underline-offset: 3px; }
+.filename-option::before { content: ""; width: .5rem; height: .5rem; background: var(--token-color); }
+.dark .filename-token { color: var(--color-fg); background: color-mix(in srgb, var(--token-color) 48%, var(--color-bg)); }
+.dark .filename-token:is(:hover, [aria-pressed="true"]) { background: var(--token-color); }

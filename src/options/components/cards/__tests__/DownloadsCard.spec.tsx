@@ -11,12 +11,11 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
 }
 
 describe("DownloadsCard", () => {
-  it("renders all 15 settings by default", () => {
+  it("renders the download settings by default", () => {
     render(<DownloadsCard settings={makeSettings()} onPatch={() => {}} />);
     expect(screen.getByLabelText("Default download directory")).toBeTruthy();
     expect(screen.getByLabelText("Prefix")).toBeTruthy();
     expect(screen.getByLabelText("Always prompt Save As")).toBeTruthy();
-    expect(screen.getByLabelText("Filename template")).toBeTruthy();
     expect(screen.getByLabelText("Datetime format")).toBeTruthy();
     expect(screen.getByLabelText("Include datetime in filenames")).toBeTruthy();
     expect(screen.getByLabelText("Replace .jpeg with .jpg")).toBeTruthy();
@@ -50,9 +49,9 @@ describe("DownloadsCard", () => {
   it("emits onPatch with the new value when a non-directory TextField changes", () => {
     const onPatch = vi.fn();
     render(<DownloadsCard settings={makeSettings()} onPatch={onPatch} />);
-    const input = screen.getByLabelText("Filename template");
-    fireEvent.input(input, { target: { value: "{username}-{id}" } });
-    expect(onPatch).toHaveBeenCalledWith({ filenameTemplate: "{username}-{id}" });
+    const input = screen.getByLabelText("Datetime format");
+    fireEvent.input(input, { target: { value: "YYYY-MM" } });
+    expect(onPatch).toHaveBeenCalledWith({ datetimeFormat: "YYYY-MM" });
   });
 
   it("does not patch directory fields while typing; saves on blur", () => {

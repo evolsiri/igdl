@@ -108,3 +108,15 @@ describe("ZipService", () => {
     // Nothing to reset — restoreMocks/clearMocks are global in vitest config.
   });
 });
+
+it.each(["same", "a".repeat(251)])("keeps duplicate ZIP entry names unique within the byte limit", async (stem) => {
+  const service = createZipService({ fetchImpl: fetchStub({ "https://cdn/a": { body: "a" }, "https://cdn/b": { body: "second" } }) });
+  const blob = await service.build([
+    { url: "https://cdn/a", filename: stem + ".jpg" }, { url: "https://cdn/b", filename: stem + ".jpg" },
+  ]);
+  const reader = new ZipReader(new BlobReader(blob));
+  const entries = await reader.getEntries();
+  await reader.close();
+  expect(entries.map(entry => entry.filename)).toEqual([stem + ".jpg", stem.slice(0, 249) + "_2.jpg"]);
+  expect(entries.map(entry => entry.uncompressedSize)).toEqual([1, 6]);
+});

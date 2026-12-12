@@ -173,7 +173,8 @@ async function fetchInstagramJson<T>(url: string, signal?: AbortSignal): Promise
 export interface StoryItem {
   pk?: string | number;
   id?: string;
-  user?: { username: string };
+  user?: { username: string; full_name?: string };
+  code?: string;
   media_type?: number;
   expiring_at?: number;
   taken_at?: number;
@@ -183,7 +184,7 @@ export interface StoryItem {
 
 export interface StoryReel {
   id: string;
-  user: { username: string };
+  user: { username: string; full_name?: string };
   items: StoryItem[];
 }
 
@@ -277,6 +278,7 @@ export async function getUrlFromInfoApi(
   const data = await getDataFromAPI(articleNode, knownPostId);
   if (!data) return null;
 
+  const author = (data.owner ?? data.user) as { full_name?: string } | undefined;
   if (Array.isArray(data.carousel_media)) {
     const arr = data.carousel_media as Array<Record<string, unknown>>;
     const item = arr[Math.max(mediaIdx, 0)];
@@ -289,6 +291,8 @@ export async function getUrlFromInfoApi(
       ...item,
       url: getImgOrVideoUrl(item),
       taken_at: data.taken_at,
+      code: data.code,
+      fullName: author?.full_name,
       owner,
       coauthor_producers:
         (data.coauthor_producers as Array<{ username?: string }> | undefined)?.map(
@@ -300,6 +304,7 @@ export async function getUrlFromInfoApi(
 
   return {
     ...data,
+    fullName: author?.full_name,
     url: getImgOrVideoUrl(data),
     owner: ((data.owner ?? data.user) as { username?: string } | undefined)?.username ?? "unknown",
     coauthor_producers:

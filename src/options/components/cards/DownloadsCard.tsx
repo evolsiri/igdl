@@ -28,7 +28,7 @@ interface SettingItem {
  *   listed there. A query that matches nothing shows the whole list rather
  *   than an empty one.
  * - The card is controlled: it renders `settings` and reports changes through
- *   `onPatch`. Toggles, the filename template and the datetime format patch on
+ *   `onPatch`. Toggles and the datetime format patch on
  *   every change. The default directory and the prefix buffer what is typed
  *   and patch on blur, so a trailing slash survives while typing and is
  *   stripped once the field loses focus.
@@ -105,19 +105,6 @@ export function DownloadsCard({ settings, onPatch }: DownloadsCardProps) {
       ),
     },
     {
-      key: "filenameTemplate",
-      tokens: "filename template name format username id datetime type placeholder",
-      render: () => (
-        <TextField
-          label="Filename template"
-          description="Supports {username}, {id}, {datetime}, {type} placeholders."
-          value={settings.filenameTemplate}
-          onChange={(v) => onPatch({ filenameTemplate: v })}
-          resetValue={SETTINGS_DEFAULTS.filenameTemplate}
-        />
-      ),
-    },
-    {
       key: "datetimeFormat",
       tokens: "datetime format date time dayjs YYYY MM DD HH mm ss",
       render: () => (
@@ -174,7 +161,7 @@ export function DownloadsCard({ settings, onPatch }: DownloadsCardProps) {
       render: () => (
         <Toggle
           label="Index carousel items"
-          description="Appends _1, _2, … to each file in a carousel post."
+          description="Adds the Instagram carousel position when the filename pattern omits {index}."
           checked={settings.useCarouselIndexing}
           onChange={(v) => onPatch({ useCarouselIndexing: v })}
           resetValue={SETTINGS_DEFAULTS.useCarouselIndexing}

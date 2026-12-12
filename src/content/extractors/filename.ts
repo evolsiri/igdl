@@ -7,6 +7,8 @@ export interface DownloadParams {
   datetime?: string | null | Dayjs | number;
   id?: string;
   index?: number;
+  fullName?: string;
+  shortcode?: string;
   type?: MediaType;
   /** VP9 rendition to download in place of `url` — see `resolveReelVp9`. */
   vp9?: DashRendition;

@@ -16,7 +16,6 @@ export interface StorageSettings {
   setting_enable_video_controls: boolean;
   setting_enable_explore_video_clickthrough: boolean;
   setting_format_replace_jpeg_with_jpg: boolean;
-  setting_format_use_indexing: boolean;
   setting_enable_datetime_format: boolean;
   setting_format_filename: string;
   setting_format_datetime: string;
@@ -30,7 +29,6 @@ function toReferenceShape(s: Settings): StorageSettings {
     setting_enable_video_controls: s.enableVideoControls,
     setting_enable_explore_video_clickthrough: s.enableExploreVideoClickthrough,
     setting_format_replace_jpeg_with_jpg: s.replaceJpegWithJpg,
-    setting_format_use_indexing: s.useCarouselIndexing,
     setting_enable_datetime_format: s.enableDatetimeFormat,
     setting_format_filename: s.filenameTemplate,
     setting_format_datetime: s.datetimeFormat,
@@ -62,6 +60,7 @@ class StorageCache {
       prefix: "instagram",
       alwaysPromptSaveAs: false,
       filenameTemplate: "{username}-{id}-{datetime}",
+      filenameSeparator: "_",
       datetimeFormat: "YYYYMMDD_HHmmss",
       enableDatetimeFormat: true,
       replaceJpegWithJpg: true,

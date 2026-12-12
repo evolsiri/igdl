@@ -29,7 +29,7 @@ interface ReelsMedia {
   video_versions?: Array<{ url: string }>;
   image_versions2?: { candidates: Array<{ url: string }> };
   video_dash_manifest?: string | null;
-  user: { username: string };
+  user: { username: string; full_name?: string };
   taken_at: number;
 }
 
@@ -48,6 +48,8 @@ export async function reelsOnClicked(target: HTMLAnchorElement, saveAs = false):
     await final({
       url,
       username: media.user.username,
+      fullName: media.user.full_name,
+      shortcode: media.code ?? clickedPostId ?? undefined,
       datetime: dayjs.unix(media.taken_at),
       id: getMediaName(url),
       // "Open in new tab" plays the standard video, so skip the lookup for it.
@@ -95,6 +97,8 @@ export async function reelsOnClicked(target: HTMLAnchorElement, saveAs = false):
     await final({
       url: res.url as string,
       username: res.owner as string,
+      fullName: res.fullName as string | undefined,
+      shortcode: clickedPostId,
       datetime: dayjs.unix(res.taken_at as number),
       id: getMediaName(res.url as string),
       vp9: isDownload ? await resolveReelVp9(res, clickedPostId) : undefined,

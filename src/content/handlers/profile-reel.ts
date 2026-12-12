@@ -111,6 +111,7 @@ async function getUrl(): Promise<
 
 export async function handleProfileReel(target: HTMLAnchorElement, saveAs = false): Promise<void> {
   try {
+    const clickedCode = window.location.pathname.match(/\/reels?\/([^/]+)/)?.[1];
     const data = await getUrl();
     if (!data?.url) return reportFailure(POST_MEDIA_UNAVAILABLE);
 
@@ -132,6 +133,8 @@ export async function handleProfileReel(target: HTMLAnchorElement, saveAs = fals
         {
           url,
           username: posterName,
+          fullName: res?.fullName as string | undefined,
+          shortcode: (res?.code as string | undefined) ?? clickedCode,
           datetime: postTime ? dayjs(postTime as string | number) : undefined,
           id: getMediaName(url),
           type: "reel",

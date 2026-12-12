@@ -385,10 +385,10 @@ describe("MediaCacheService", () => {
               {
                 node: {
                   id: "highlight:1111",
-                  user: { username: "alice" },
+                  user: { username: "alice", full_name: "Alice Example" },
                   items: [
                     {
-                      taken_at: 1700000000,
+                      taken_at: 1700000000, code: "Selected123",
                       image_versions2: { candidates: [{ url: "https://cdn/travel-1.jpg" }] },
                     },
                     {
@@ -449,6 +449,7 @@ describe("MediaCacheService", () => {
         });
         expect(items[0]).toMatchObject({
           url: "https://cdn/travel-1.jpg",
+          fullName: "Alice Example", shortcode: "Selected123", uploadedAt: 1700000000000,
           isVideo: false,
           extension: "jpg",
         });
