@@ -140,11 +140,11 @@ export async function storyOnClicked(target: HTMLAnchorElement, saveAs = false):
   let view = readStoryView(target);
   let requested = false;
 
-  async function save(url: string, id: string, datetime?: dayjs.Dayjs, itemIndex?: number) {
+  async function save(url: string, id: string, datetime?: dayjs.Dayjs, itemIndex?: number, fullName?: string, shortcode?: string) {
     if (download) {
       await downloadViaFlow({
         url, username, id, datetime, type: "story",
-        index: storageCache.settings.setting_format_use_indexing ? itemIndex : undefined,
+        index: itemIndex, fullName, shortcode,
       }, saveAs);
     } else {
       await openInNewTab(url);
@@ -157,7 +157,8 @@ export async function storyOnClicked(target: HTMLAnchorElement, saveAs = false):
     if (!item || (item.expiring_at && item.expiring_at <= Date.now() / 1000)) return false;
     const url = storyItemUrl(item);
     if (!url) return false;
-    await save(url, reel.id, item.taken_at ? dayjs.unix(item.taken_at) : undefined, matched + 1);
+    await save(url, reel.id, item.taken_at ? dayjs.unix(item.taken_at) : undefined, matched + 1,
+      item.user?.full_name ?? reel.user.full_name, item.code);
     return true;
   }
 
@@ -185,7 +186,8 @@ export async function storyOnClicked(target: HTMLAnchorElement, saveAs = false):
         const item = await getStoryMediaInfo(mediaId);
         const url = item && storyItemUrl(item);
         if (url) {
-          await save(url, getMediaName(url), item.taken_at ? dayjs.unix(item.taken_at) : undefined);
+          await save(url, getMediaName(url), item.taken_at ? dayjs.unix(item.taken_at) : undefined,
+            undefined, item.user?.full_name, item.code);
           return;
         }
       }

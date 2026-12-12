@@ -4,7 +4,6 @@ import { resolveReelVp9 } from "../extractors/dash";
 import { getParentArticleNode } from "../extractors/dom";
 import { getMediaName } from "../extractors/filename";
 import { checkType, findPostPermalink, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
-import { storageCache } from "../extractors/storage";
 
 /**
  * Post handler ported from the reference extension. Walks from the clicked
@@ -159,7 +158,6 @@ async function postGetUrl(articleNode: HTMLElement): Promise<PostUrlResult | nul
 }
 
 export async function postOnClicked(target: HTMLAnchorElement, saveAs = false): Promise<void> {
-  const { setting_format_use_indexing } = storageCache.settings;
   try {
     const articleNode = getParentArticleNode(target);
     if (!articleNode) throw new Error("cannot find article node");
@@ -184,10 +182,12 @@ export async function postOnClicked(target: HTMLAnchorElement, saveAs = false): 
         {
           url,
           username: posterName,
+          fullName: res?.fullName as string | undefined,
+          shortcode: permalink?.code ?? res?.code as string | undefined,
           datetime: postTime ? dayjs(postTime as string | number) : undefined,
           id: ((res?.origin_data as { id?: string })?.id) || getMediaName(url),
           index:
-            setting_format_use_indexing && mediaIndex !== undefined && mediaIndex >= 0
+            mediaIndex !== undefined && mediaIndex >= 0
               ? mediaIndex + 1
               : undefined,
           type: "post",

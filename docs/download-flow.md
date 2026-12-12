@@ -90,6 +90,11 @@ The click-to-file trace. Every download — from the feed, a reel, a story, a hi
 | `{username}` | `MediaResource.username`, set upstream by the handler. `downloadBridge.ts` falls back to `instagram` when the resource has no username. |
 | `{id}` | `MediaResource.id` (post / reel / story id) |
 | `{type}` | One of `post`, `reel`, `story`, `highlight`, `avatar`, `threads` |
+| `{source}` | Original media filename without the extension. An empty pattern uses this name. |
+| `{shortcode}`, `{full_name}` | Post shortcode and profile display name, when available. |
+| `{index}` | Position in the carousel, starting at 1. |
+| `{date}`, `{time}` | Local download date and time in `YYYY-MM-DD` and `HH-mm-ss` format. |
+| `{upload_date}`, `{upload_time}` | Local publication date and time in the same formats, when available. |
 | `{datetime}` | `formatDate(now, settings.datetimeFormat)` (default `YYYYMMDD_HHmmss`). Replaced with empty string if `settings.enableDatetimeFormat` is false. |
 
 After interpolation:
@@ -97,7 +102,7 @@ After interpolation:
 1. Leading and trailing `-_.` separators are stripped.
 2. Repeated `-` or `_` runs are collapsed.
 3. The name is sanitized via `sanitizeFilename()`.
-4. If the resource has an `index` and `useCarouselIndexing` is on, `_<index>` is appended.
+4. If a nonempty pattern omits `{index}`, the carousel indexing setting can add the position to the end of the name.
 5. The extension is lowercased; `.jpeg` → `.jpg` if `replaceJpegWithJpg` is on.
 
 `resolveDirectory(username, settings)` returns the user's per-profile directory (case-insensitive match) or `settings.defaultDownloadDirectory`. `buildFullPath()` joins them — the result is what `chrome.downloads.download` receives in `filename` and is interpreted relative to the browser's Downloads folder.

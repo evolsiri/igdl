@@ -144,3 +144,26 @@ describe("buildFullPath", () => {
     expect(buildFullPath(makeResource(), settings, FIXED)).toBe("instagram/alice-ABC.jpg");
   });
 });
+
+describe("Filename editor tokens", () => {
+  it("names the file with the source, identity, download time, upload time and selected index", () => {
+    const resource = makeResource({ url: "https://cdn.example/photo.edit.jpg?signature=123",
+      fullName: "Alice Example", shortcode: "AbC", uploadedAt: new Date(2024, 1, 3, 9, 5, 1).getTime(), index: 2 });
+    const settings = makeSettings({ filenameTemplate: "{source}_{full_name}_{shortcode}_{index}_{date}_{time}_{upload_date}_{upload_time}" });
+    expect(buildFilename(resource, settings, FIXED)).toBe("photo.edit_Alice Example_AbC_2_2026-04-16_15-07-42_2024-02-03_09-05-01.jpg");
+  });
+
+  it("uses the original basename for a cleared pattern, including for carousel items", () => {
+    expect(buildFilename(makeResource({ index: 2, url: "https://cdn.example/media__original.jpg" }),
+      makeSettings({ filenameTemplate: "" }), FIXED)).toBe("media__original.jpg");
+  });
+
+  it("falls back to the source when the selected metadata is missing", () => {
+    expect(buildFilename(makeResource(), makeSettings({ filenameTemplate: "{full_name}_{upload_date}" }), FIXED)).toBe("media.jpg");
+  });
+});
+
+it("keeps the extension after the automatic carousel index", () => {
+  expect(buildFilename(makeResource({ index: 3 }), makeSettings({ filenameTemplate: "{username}.{ext}" }), FIXED))
+    .toBe("alice_3.jpg");
+});

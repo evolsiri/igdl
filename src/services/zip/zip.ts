@@ -70,7 +70,14 @@ export function createZipService(options: ZipServiceOptions = {}): ZipService {
               `ZipService.build: fetch ${entry.url} returned ${response.status}`,
             );
           }
-          fileMap[entry.filename] = [
+          let filename = entry.filename;
+          const dot = filename.lastIndexOf(".");
+          const stem = dot < 0 ? filename : filename.slice(0, dot);
+          const extension = dot < 0 ? "" : filename.slice(dot);
+          for (let n = 2; Object.hasOwn(fileMap, filename); n++) {
+            filename = `${stem}_${n}${extension}`;
+          }
+          fileMap[filename] = [
             new Uint8Array(await response.arrayBuffer()),
             { level: 0 },
           ];

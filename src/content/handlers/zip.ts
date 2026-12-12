@@ -1,7 +1,6 @@
-import dayjs, { type Dayjs } from "dayjs";
 import { buildFilename } from "../../services/download/naming";
 import { createToastService, type ToastService } from "../../services/toast/toast";
-import { createZipService, type ZipEntry, type ZipService } from "../../services/zip/zip";
+import { createZipService, type ZipService } from "../../services/zip/zip";
 import type { MediaResource } from "../../types/instagram";
 import type { Settings } from "../../types/settings";
 import { blobToDataUrl } from "../../utils/blob";
@@ -106,15 +105,23 @@ export async function zipOnClicked(
       throw new Error("not a carousel post");
     }
 
-    const owner =
-      (info.owner as { username?: string } | undefined)?.username?.trim() || "instagram";
-    const postId = readPostId(info);
-    const takenAt = readTakenAt(info);
+    const owner = (info.owner ?? info.user) as { username?: string; full_name?: string } | undefined;
+    const now = new Date();
+    const uploadedAt = typeof info.taken_at === "number" ? info.taken_at * 1000 : undefined;
     const settings = deps.getSettings();
-
-    const resources = buildCarouselResources(carousel, owner, postId);
-    const entries = buildZipEntries(resources, settings, takenAt);
-    const outerFilename = buildOuterFilename(owner, postId, settings, takenAt);
+    const archive: MediaResource = {
+      url: "", id: readPostId(info), username: owner?.username?.trim() || "instagram",
+      fullName: owner?.full_name, shortcode: typeof info.code === "string" ? info.code : undefined,
+      type: "post", uploadedAt, extension: "zip", isVideo: false,
+    };
+    const legacyDatetime = uploadedAt === undefined ? now : new Date(uploadedAt);
+    const entries = carousel.flatMap((item, i) => {
+      const url = getImgOrVideoUrl(item);
+      if (!url) return [];
+      const resource = { ...archive, url, index: i + 1, extension: inferExtension(url), isVideo: "video_versions" in item };
+      return [{ url, filename: buildFilename(resource, settings, now, legacyDatetime) }];
+    });
+    const outerFilename = buildFilename(archive, settings, now, legacyDatetime);
 
     const dismissProgress = deps.toast.loading(
       "Starting zip download. The current tab may freeze until complete.",
@@ -132,8 +139,8 @@ export async function zipOnClicked(
     const result = await deps.sendDownloadZip(dataUrl, outerFilename);
     if (!result.ok) throw new Error(result.error ?? "zip download failed");
 
-    const suffix = resources.length === 1 ? "item" : "items";
-    deps.toast.success(`Downloaded ${resources.length} ${suffix} from @${owner} as zip`);
+    const suffix = entries.length === 1 ? "item" : "items";
+    deps.toast.success(`Downloaded ${entries.length} ${suffix} from @${archive.username} as zip`);
   } catch (err) {
     console.warn("[igdl] zipOnClicked", err);
     deps.onFailure(err instanceof Error ? err.message : "zip download failed");
@@ -146,63 +153,3 @@ function readPostId(info: Record<string, unknown>): string {
   if (typeof info.code === "string" && info.code.length > 0) return info.code;
   return "post";
 }
-
-function readTakenAt(info: Record<string, unknown>): Dayjs {
-  const raw = info.taken_at;
-  if (typeof raw === "number" && Number.isFinite(raw)) {
-    return dayjs.unix(raw);
-  }
-  return dayjs();
-}
-
-function buildCarouselResources(
-  carousel: Array<Record<string, unknown>>,
-  owner: string,
-  postId: string,
-): MediaResource[] {
-  return carousel.flatMap((item, i) => {
-    const url = getImgOrVideoUrl(item);
-    if (!url) return [];
-    return [
-      {
-        url,
-        id: postId,
-        type: "post" as const,
-        username: owner,
-        index: i + 1,
-        extension: inferExtension(url),
-        isVideo: "video_versions" in item,
-      },
-    ];
-  });
-}
-
-function buildZipEntries(
-  resources: MediaResource[],
-  settings: Settings,
-  takenAt: Dayjs,
-): ZipEntry[] {
-  const when = takenAt.toDate();
-  return resources.map((resource) => ({
-    url: resource.url,
-    filename: buildFilename(resource, settings, when),
-  }));
-}
-
-function buildOuterFilename(
-  owner: string,
-  postId: string,
-  settings: Settings,
-  takenAt: Dayjs,
-): string {
-  const zipResource: MediaResource = {
-    url: "",
-    id: postId,
-    type: "post",
-    username: owner,
-    extension: "zip",
-    isVideo: false,
-  };
-  return buildFilename(zipResource, settings, takenAt.toDate());
-}
-

@@ -3,7 +3,6 @@ import { downloadViaFlow, reportFailure } from "../downloadBridge";
 import { resolveReelVp9 } from "../extractors/dash";
 import { getMediaName } from "../extractors/filename";
 import { checkType, findPostPermalink, getUrlFromInfoApi, openInNewTab, POST_MEDIA_UNAVAILABLE } from "../extractors/fn";
-import { storageCache } from "../extractors/storage";
 
 async function fetchVideoURL(
   containerNode: HTMLElement,
@@ -122,7 +121,6 @@ export async function postDetailOnClicked(target: HTMLAnchorElement, saveAs = fa
   const containerNode = document.querySelector<HTMLElement>("section main");
   if (!containerNode) return;
 
-  const { setting_format_use_indexing } = storageCache.settings;
   try {
     if (target.className.includes("zip-btn")) {
       reportFailure("ZIP download not yet implemented in this build");
@@ -151,10 +149,12 @@ export async function postDetailOnClicked(target: HTMLAnchorElement, saveAs = fa
         {
           url,
           username: posterName,
+          fullName: res?.fullName as string | undefined,
+          shortcode: permalink?.code ?? res?.code as string | undefined,
           datetime: postTime ? dayjs(postTime as string | number) : undefined,
           id: ((res?.origin_data as { id?: string })?.id) || getMediaName(url),
           index:
-            setting_format_use_indexing && mediaIndex !== undefined && mediaIndex >= 0
+            mediaIndex !== undefined && mediaIndex >= 0
               ? mediaIndex + 1
               : undefined,
           type: "post",

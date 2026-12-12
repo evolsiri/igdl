@@ -16,6 +16,7 @@ export interface Settings {
   prefix: string;
   alwaysPromptSaveAs: boolean;
   filenameTemplate: string;
+  filenameSeparator: "_" | "-" | "." | " " | "";
   datetimeFormat: string;
   enableDatetimeFormat: boolean;
   replaceJpegWithJpg: boolean;

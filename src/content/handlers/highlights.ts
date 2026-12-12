@@ -11,7 +11,6 @@ import { getMediaName } from "../extractors/filename";
 import {
   embeddedStoryReels, fetchStoryReel, getStoryMediaInfo, openInNewTab, storyItemHasId, storyItemUrl,
 } from "../extractors/fn";
-import { storageCache } from "../extractors/storage";
 
 function getSectionNode(target: HTMLAnchorElement): HTMLElement {
   let sectionNode: HTMLElement = target;
@@ -68,22 +67,23 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
   const sectionNode = getSectionNode(target);
   const pathnameArr = window.location.pathname.split("/");
   const pk = pathnameArr[3];
-  const { setting_format_use_indexing } = storageCache.settings;
 
   let { index: mediaIndex } = getStoryProgress(target);
 
   const downloadFromMetadata = async (
     item: { url: string; isVideo: boolean; takenAt: number; extension?: string },
-    reel: { id: string; username: string; itemCount: number },
+    reel: { id: string; username: string; itemCount: number; fullName?: string; shortcode?: string },
   ): Promise<void> => {
     if (target.className.includes("download-btn") || saveAs) {
       await downloadViaFlow(
         {
           url: item.url,
           username: reel.username,
+          fullName: reel.fullName,
+          shortcode: reel.shortcode,
           datetime: item.takenAt > 0 ? dayjs.unix(item.takenAt) : undefined,
           id: reel.id,
-          index: setting_format_use_indexing && reel.itemCount > 1 ? mediaIndex + 1 : undefined,
+          index: reel.itemCount > 1 ? mediaIndex + 1 : undefined,
           type: "highlight",
         },
         saveAs,
@@ -100,7 +100,7 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
       const videoUrl = item?.video_versions?.find(v => v.url?.startsWith("https://"))?.url;
       if (videoUrl && reel && item) {
         await downloadFromMetadata({ url: videoUrl, isVideo: true, takenAt: item.taken_at ?? 0 },
-          { id: reel.id, username: reel.user.username, itemCount: reel.items.length });
+          { id: reel.id, username: reel.user.username, fullName: reel.user.full_name, shortcode: item.code, itemCount: reel.items.length });
         return;
       }
     }
@@ -160,7 +160,7 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
       if (reel && item) {
         await downloadFromMetadata(
           { url: item.url, isVideo: item.isVideo, takenAt: item.takenAt, extension: item.extension },
-          { id: reel.id, username: reel.username, itemCount: reel.items.length },
+          { id: reel.id, username: reel.username, fullName: reel.fullName, shortcode: item.shortcode, itemCount: reel.items.length },
         );
         return;
       }
@@ -185,7 +185,7 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
           isVideo: !!media.video_versions?.[0]?.url,
           takenAt: media.taken_at ?? 0,
         },
-        { id: node.id, username: node.user.username, itemCount: node.items.length },
+        { id: node.id, username: node.user.username, fullName: node.user.full_name, shortcode: media.code, itemCount: node.items.length },
       );
       return;
     }
@@ -202,6 +202,7 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
       }
       await downloadFromMetadata({ url, isVideo: !!item.video_versions?.length, takenAt: item.taken_at ?? 0 },
         { id: `highlight:${pk}`, username: reel?.user.username ?? item.user?.username ?? "highlights",
+          fullName: item.user?.full_name ?? reel?.user.full_name, shortcode: item.code,
           itemCount: mediaIndex >= 0 && reel ? reel.items.length : 1 });
       return;
     }

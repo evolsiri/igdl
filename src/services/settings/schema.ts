@@ -20,6 +20,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   prefix: "instagram",
   alwaysPromptSaveAs: false,
   filenameTemplate: "{username}-{id}-{datetime}",
+  filenameSeparator: "_",
   datetimeFormat: "YYYYMMDD_HHmmss",
   enableDatetimeFormat: true,
   replaceJpegWithJpg: true,
@@ -69,6 +70,7 @@ export function normalize(input: unknown): Settings {
     prefix: stripTrailingSlashes(pickString(input.prefix, SETTINGS_DEFAULTS.prefix)),
     alwaysPromptSaveAs: pickBool(input.alwaysPromptSaveAs, SETTINGS_DEFAULTS.alwaysPromptSaveAs),
     filenameTemplate: pickString(input.filenameTemplate, SETTINGS_DEFAULTS.filenameTemplate),
+    filenameSeparator: pickEnum(input.filenameSeparator, ["_", "-", ".", " ", ""] as const, "_"),
     datetimeFormat: pickString(input.datetimeFormat, SETTINGS_DEFAULTS.datetimeFormat),
     enableDatetimeFormat: pickBool(
       input.enableDatetimeFormat,

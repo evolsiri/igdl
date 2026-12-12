@@ -41,10 +41,10 @@ export function joinPath(...segments: string[]): string {
  * sanitizeFilename("a/b:c|d"); // → "a_b_c_d"
  * sanitizeFilename(".hidden."); // → "hidden"
  */
-export function sanitizeFilename(name: string): string {
-  return name
+export function sanitizeFilename(name: string, preserveUnderscores = false): string {
+  const safe = name
     .replace(ILLEGAL_FILENAME_CHARS, "_")
-    .replace(/_{2,}/g, "_")
     .replace(/^\.+|\.+$/g, "")
     .trim();
+  return preserveUnderscores ? safe : safe.replace(/_{2,}/g, "_");
 }

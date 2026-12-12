@@ -22,29 +22,33 @@ export function buildFilename(
   resource: MediaResource,
   settings: Settings,
   now: Date = new Date(),
+  legacyDatetime: Date = now,
 ): string {
-  let name = settings.filenameTemplate;
-  name = name.replace(/\{username\}/g, resource.username);
-  name = name.replace(/\{id\}/g, resource.id);
-  name = name.replace(/\{type\}/g, resource.type);
-  name = name.replace(
-    /\{datetime\}/g,
-    settings.enableDatetimeFormat ? formatDate(now, settings.datetimeFormat) : "",
-  );
-  // Strip separators left behind by empty placeholders.
-  name = name.replace(/^[-_.\s]+|[-_.\s]+$/g, "");
-  // Collapse repeated separators that appear when two placeholders are blank.
-  name = name.replace(/([-_])\1+/g, "$1");
-  name = sanitizeFilename(name);
-
-  if (resource.index !== undefined && settings.useCarouselIndexing) {
-    name = `${name}_${resource.index}`;
-  }
-
+  const template = settings.filenameTemplate.trim();
+  const basename = /^https?:\/\//i.test(resource.url) && URL.canParse(resource.url)
+    ? new URL(resource.url).pathname.split("/").pop() : "";
+  const source = sanitizeFilename((basename || "").replace(/\.[^.]+$/, "") || resource.id, true) || "instagram_media";
+  const uploaded = resource.uploadedAt;
   let ext = resource.extension.toLowerCase().replace(/^\./, "");
   if (settings.replaceJpegWithJpg && ext === "jpeg") ext = "jpg";
-
-  return `${name}.${ext}`;
+  const values: Record<string, string> = {
+    source, original: source, ext,
+    username: resource.username, full_name: resource.fullName ?? "",
+    shortcode: resource.shortcode ?? "", id: resource.id, type: resource.type,
+    index: resource.index?.toString() ?? "",
+    date: formatDate(now, "YYYY-MM-DD"), time: formatDate(now, "HH-mm-ss"),
+    upload_date: uploaded == null ? "" : formatDate(uploaded, "YYYY-MM-DD"),
+    upload_time: uploaded == null ? "" : formatDate(uploaded, "HH-mm-ss"),
+    datetime: settings.enableDatetimeFormat ? formatDate(legacyDatetime, settings.datetimeFormat) : "",
+  };
+  const rendered = template.replace(/\{(\w+)\}/g, (_, key: string) => Object.hasOwn(values, key) ? values[key] : "");
+  const usesSource = /\{(?:source|original)\}/.test(template);
+  let name = sanitizeFilename(rendered.replace(/^[-_.\s]+|[-_.\s]+$/g, "").replace(/-{2,}/g, "-"), usesSource);
+  if (name.toLowerCase().endsWith(`.${ext}`)) name = name.slice(0, -(ext.length + 1));
+  if (name && resource.index !== undefined && settings.useCarouselIndexing && !template.includes("{index}")) {
+    name += `_${resource.index}`;
+  }
+  return `${name || source}.${ext}`;
 }
 
 /**

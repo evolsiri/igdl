@@ -108,3 +108,15 @@ describe("ZipService", () => {
     // Nothing to reset — restoreMocks/clearMocks are global in vitest config.
   });
 });
+
+it("keeps every carousel item when the filename pattern produces duplicate names", async () => {
+  const service = createZipService({ fetchImpl: fetchStub({ "https://cdn/a": { body: "a" }, "https://cdn/b": { body: "second" } }) });
+  const blob = await service.build([
+    { url: "https://cdn/a", filename: "same.jpg" }, { url: "https://cdn/b", filename: "same.jpg" },
+  ]);
+  const reader = new ZipReader(new BlobReader(blob));
+  const entries = await reader.getEntries();
+  await reader.close();
+  expect(entries.map(entry => entry.filename)).toEqual(["same.jpg", "same_2.jpg"]);
+  expect(entries.map(entry => entry.uncompressedSize)).toEqual([1, 6]);
+});

@@ -22,7 +22,7 @@ interface ThreadPost {
       }>;
     };
   };
-  user: { username: string };
+  user: { username: string; full_name?: string };
   taken_at: number;
 }
 
@@ -49,15 +49,16 @@ function findFeedDataEdges(obj: unknown): Array<Record<string, unknown>> | null 
   return null;
 }
 
-async function dispatchMedia(post: ThreadPost, action: "download" | "open" | "saveAs"): Promise<void> {
+async function dispatchMedia(post: ThreadPost, shortcode: string, action: "download" | "open" | "saveAs"): Promise<void> {
   const final = async (params: {
     url: string;
     username: string;
     datetime: dayjs.Dayjs;
     id: string;
+    index?: number;
   }): Promise<void> => {
     if (action === "download" || action === "saveAs") {
-      await downloadViaFlow({ ...params, type: "threads" }, action === "saveAs");
+      await downloadViaFlow({ ...params, shortcode, fullName: post.user.full_name, type: "threads" }, action === "saveAs");
     } else {
       openInNewTab(params.url);
     }
@@ -73,11 +74,11 @@ async function dispatchMedia(post: ThreadPost, action: "download" | "open" | "sa
   }
 
   if (Array.isArray(post.carousel_media) && post.carousel_media.length > 0) {
-    for (const item of post.carousel_media) {
+    for (const [i, item] of post.carousel_media.entries()) {
       const url =
         item.video_versions?.[0]?.url || item.image_versions2?.candidates?.[0]?.url;
       if (!url) continue;
-      await final({ url, username, datetime, id: getMediaName(url) });
+      await final({ url, username, datetime, id: getMediaName(url), index: i + 1 });
     }
     return;
   }
@@ -98,11 +99,11 @@ async function dispatchMedia(post: ThreadPost, action: "download" | "open" | "sa
     }
   }
   if (linked?.carousel_media) {
-    for (const item of linked.carousel_media) {
+    for (const [i, item] of linked.carousel_media.entries()) {
       const itemUrl =
         item.video_versions?.[0]?.url || item.image_versions2?.candidates?.[0]?.url;
       if (!itemUrl) continue;
-      await final({ url: itemUrl, username, datetime, id: getMediaName(itemUrl) });
+      await final({ url: itemUrl, username, datetime, id: getMediaName(itemUrl), index: i + 1 });
     }
   }
 }
@@ -125,7 +126,7 @@ export async function handleThreadsPost(
     const thread = data.get(postCode) as { post?: ThreadPost } | ThreadPost | undefined;
     if (thread) {
       const post = (thread as { post?: ThreadPost }).post || (thread as ThreadPost);
-      await dispatchMedia(post, action);
+      await dispatchMedia(post, postCode, action);
       return;
     }
 
@@ -154,7 +155,7 @@ export async function handleThreadsPost(
             if (match) {
               const post = (match as { post?: ThreadPost }).post;
               if (post) {
-                await dispatchMedia(post, action);
+                await dispatchMedia(post, postCode, action);
                 return;
               }
             }

@@ -15,9 +15,9 @@ const meta: Meta<typeof DownloadsCard> = {
       description: {
         component: `The Downloads card of the Settings page: a searchable list of the download settings and Instagram page tweaks — text fields for directories and filename formats, toggles for download behavior, the injected buttons and the video-player tweaks — each with a per-row reset to its default.
 
-**Uses:** Reach for DownloadsCard to render and edit the download and page-tweak fields of the \`Settings\` blob. It is controlled by the \`settings\` prop and reports changes through \`onPatch\` — immediately for toggles and the two filename-format fields, on blur for the directory and prefix fields, which buffer what the user types. A new download setting is a new entry in its \`items\` array, not a new card; per-profile directories belong to \`ProfileDirectoriesCard\` and the theme to \`AppearanceCard\`.
+**Uses:** Reach for DownloadsCard to render and edit the download and page-tweak fields of the \`Settings\` blob. It is controlled by the \`settings\` prop and reports changes through \`onPatch\` — immediately for toggles and the datetime format field, on blur for the directory and prefix fields, which buffer what the user types. A new download setting is a new entry in its \`items\` array, not a new card; per-profile directories belong to \`ProfileDirectoriesCard\` and the theme to \`AppearanceCard\`.
 
-**Used in:** The first card on the options page, rendered by \`App\` (src/options/App.tsx) with \`SettingsService.patch\` as \`onPatch\`.`,
+**Used in:** The Downloads card on the options page, rendered by \`App\` (src/options/App.tsx) with \`SettingsService.patch\` as \`onPatch\`.`,
       },
     },
   },
@@ -129,13 +129,6 @@ export const CustomizeAndReset: Story = {
 
     await step("Enable always prompt Save As", async () => {
       await userEvent.click(canvas.getByRole("checkbox", { name: /always prompt save as/i }));
-      await sleep(150);
-    });
-
-    await step("Change filename template", async () => {
-      const input = canvas.getByRole("textbox", { name: /filename template/i });
-      await userEvent.click(input);
-      fireEvent.input(input, { target: { value: "{id}-{username}" } });
       await sleep(150);
     });
 
