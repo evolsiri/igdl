@@ -187,6 +187,35 @@ export interface StoryReel {
   items: StoryItem[];
 }
 
+export function* storyReelsInJson(value: unknown): Generator<StoryReel> {
+  if (!value || typeof value !== "object") return;
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "xdt_api__v1__feed__reels_media" && Array.isArray(child?.reels_media)) {
+      yield* child.reels_media;
+    } else if (key === "xdt_api__v1__feed__reels_media__connection" && Array.isArray(child?.edges)) {
+      for (const edge of child.edges) if (edge?.node) yield edge.node;
+    } else {
+      yield* storyReelsInJson(child);
+    }
+  }
+}
+
+export function* embeddedStoryReels(): Generator<StoryReel> {
+  for (const script of document.scripts) {
+    const json = script.textContent;
+    if (!json?.includes("xdt_api__v1__feed__reels_media")) continue;
+    try {
+      yield* storyReelsInJson(JSON.parse(json));
+    } catch {
+      // Some script elements contain JavaScript.
+    }
+  }
+}
+
+export function storyItemHasId(item: StoryItem, mediaId: string): boolean {
+  return [item.pk, item.id].some(id => id != null && String(id).split("_")[0] === mediaId);
+}
+
 export function storyItemUrl(item: StoryItem): string | undefined {
   const video = item.video_versions?.find(v => v.url?.startsWith("https://"));
   if (video || item.media_type === 2 || item.video_versions?.length) return video?.url;
@@ -197,7 +226,7 @@ export async function getStoryMediaInfo(mediaId: string): Promise<StoryItem | nu
   if (!/^\d+$/.test(mediaId)) return null;
   try {
     const item = await fetchMediaInfo(`${MEDIA_INFO_BASE}/${mediaId}/info/`, AbortSignal.timeout(4000));
-    return item && [item.pk, item.id].some(id => String(id).split("_")[0] === mediaId) ? item : null;
+    return item && storyItemHasId(item, mediaId) ? item : null;
   } catch {
     return null;
   }
@@ -218,16 +247,16 @@ export async function fetchStoryReel(username: string, reelId?: string): Promise
       reels?: Record<string, StoryReel>;
       reels_media?: StoryReel[];
       items?: StoryItem[];
-    }>(`${api}/feed/reels_media/?reel_ids=${encodeURIComponent(reelId)}`, signal);
+    }>(`${api}/feed/reels_media/?reel_ids=${encodeURIComponent(reelId)}`, signal).catch(() => null);
     const reel = data?.reels?.[reelId] ?? data?.reels_media?.find(r => String(r.id) === String(reelId));
-    if (Array.isArray(reel?.items)) return reel;
-    if (Array.isArray(data?.items)) return { id: reelId, user: { username }, items: data.items };
+    if (Array.isArray(reel?.items) && reel.items.length) return reel;
+    if (Array.isArray(data?.items) && data.items.length) return { id: reelId, user: { username }, items: data.items };
 
     const variables = encodeURIComponent(JSON.stringify({ reel_ids: [reelId] }));
     const graphql = await fetchInstagramJson<{ data?: {
       reels_media?: StoryReel[];
       xdt_api__v1__feed__reels_media?: { reels_media?: StoryReel[] };
-    } }>(`https://www.instagram.com/graphql/query/?query_id=303923573826982&variables=${variables}`, signal);
+    } }>(`https://www.instagram.com/graphql/query/?query_id=303923573826982&variables=${variables}`, AbortSignal.timeout(4000));
     const reels = graphql?.data?.xdt_api__v1__feed__reels_media?.reels_media ?? graphql?.data?.reels_media;
     return reels?.find(r => String(r.id) === String(reelId) && Array.isArray(r.items)) ?? null;
   } catch {

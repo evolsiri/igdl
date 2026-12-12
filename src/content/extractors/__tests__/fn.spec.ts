@@ -189,10 +189,16 @@ describe("story API fallback", () => {
     ]);
   });
 
-  it("uses the same-origin GraphQL story list when the feed endpoint is unavailable", async () => {
+  it.each([
+    ["HTTP error", () => Promise.resolve(new Response(null, { status: 404 }))],
+    ["empty list", () => Promise.resolve(Response.json({ items: [] }))],
+    ["empty reel", () => Promise.resolve(Response.json({ reels: { "42": { id: "42", items: [] } } }))],
+    ["invalid JSON", () => Promise.resolve(new Response("<html>"))],
+    ["network error", () => Promise.reject(new TypeError("Network error"))],
+  ] as const)("uses the GraphQL story list after a feed %s", async (_reason, feedResponse) => {
     const reel = { id: "42", user: { username: "alice" }, items: [{ pk: "123" }] };
     const fetch = vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockImplementationOnce(feedResponse)
       .mockResolvedValueOnce(Response.json({ data: { reels_media: [reel] } }));
     expect(await fetchStoryReel("alice", "42")).toEqual(reel);
     const url = new URL(String(fetch.mock.calls[1][0]));

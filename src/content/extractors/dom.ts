@@ -25,6 +25,10 @@ export function getStoryProgress(button: HTMLElement): { index: number; count: n
   });
   const partial = scales.findIndex(scale => scale > 0 && scale < 1);
   if (partial >= 0) return { index: partial, count: segments.length };
+  if (scales.length && scales.every(scale => scale === 0 || scale === 1)) {
+    const firstEmpty = scales.indexOf(0);
+    return { index: firstEmpty < 0 ? scales.length - 1 : firstEmpty, count: scales.length };
+  }
   const marked = segments.filter(segment => segment.childElementCount === 1);
   return { index: marked.length === 1 ? segments.indexOf(marked[0]) : -1, count: segments.length };
 }

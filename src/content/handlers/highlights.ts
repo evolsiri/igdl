@@ -8,20 +8,10 @@ import { downloadViaFlow, reportFailure } from "../downloadBridge";
 import { isBlobUrl, resolveBlobUrlToDataUrl } from "../extractors/blob";
 import { getStoryProgress } from "../extractors/dom";
 import { getMediaName } from "../extractors/filename";
-import { fetchStoryReel, getStoryMediaInfo, openInNewTab, storyItemUrl } from "../extractors/fn";
+import {
+  embeddedStoryReels, fetchStoryReel, getStoryMediaInfo, openInNewTab, storyItemHasId, storyItemUrl,
+} from "../extractors/fn";
 import { storageCache } from "../extractors/storage";
-
-interface SsrItem {
-  taken_at: number;
-  video_versions?: Array<{ url: string }>;
-  image_versions2: { candidates: Array<{ url: string }> };
-}
-
-interface SsrNode {
-  id: string;
-  user: { username: string };
-  items: SsrItem[];
-}
 
 function getSectionNode(target: HTMLAnchorElement): HTMLElement {
   let sectionNode: HTMLElement = target;
@@ -29,26 +19,6 @@ function getSectionNode(target: HTMLAnchorElement): HTMLElement {
     sectionNode = sectionNode.parentElement;
   }
   return sectionNode;
-}
-
-function findReelsConnection(
-  obj: Record<string, unknown>,
-): { edges: Array<{ node: SsrNode }> } | undefined {
-  for (const key in obj) {
-    if (key === "xdt_api__v1__feed__reels_media__connection") {
-      return obj[key] as { edges: Array<{ node: SsrNode }> };
-    }
-    const value = obj[key];
-    if (typeof value === "object" && value !== null) {
-      const result = findReelsConnection(value as Record<string, unknown>);
-      if (result) return result;
-    }
-  }
-  return undefined;
-}
-
-function stripHighlightPrefix(id: string): string {
-  return id.startsWith("highlight:") ? id.slice("highlight:".length) : id;
 }
 
 interface VisibleMedia {
@@ -177,26 +147,10 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
 
   try {
     const storyId = pathnameArr[4]?.split("_")[0];
-    if (storyId) {
-      const reel = await fetchStoryReel("highlights", `highlight:${pk}`);
-      const index = reel?.items.findIndex(i => [i.pk, i.id].some(id => String(id).split("_")[0] === storyId)) ?? -1;
-      const item = reel?.items[index] ?? await getStoryMediaInfo(storyId);
-      const url = item && storyItemUrl(item);
-      if (!item || !url) {
-        reportFailure("highlight: could not find the selected story");
-        return;
-      }
-      mediaIndex = index;
-      await downloadFromMetadata({ url, isVideo: !!item.video_versions?.length, takenAt: item.taken_at ?? 0 },
-        { id: `highlight:${pk}`, username: reel?.user.username ?? item.user?.username ?? "highlights",
-          itemCount: index >= 0 && reel ? reel.items.length : 1 });
-      return;
-    }
-
     // Tier A — XHR cache. Populated by MediaCacheService.ingestXhrSnapshot
     // from intercepted `/graphql/query` responses. Source of truth when
     // present.
-    if (typeof pk === "string" && pk.length > 0) {
+    if (!storyId && typeof pk === "string" && pk.length > 0) {
       const stored = (await chrome.storage.local.get([CACHE_KEYS.highlightMedia])) as {
         [k: string]: HighlightMedia | undefined;
       };
@@ -212,45 +166,44 @@ export async function highlightsOnClicked(target: HTMLAnchorElement, saveAs = fa
       }
     }
 
-    // Tier B — script-tag SSR data. Stale across SPA navigation, so only
-    // trust it when an edge with a matching pk is found. Tolerant of
-    // `node.id` shape drift (with or without the `"highlight:"` prefix).
-    for (const script of Array.from(window.document.scripts)) {
-      const innerHTML = script.innerHTML;
-      if (!innerHTML.includes("xdt_api__v1__feed__reels_media__connection")) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(innerHTML);
-      } catch {
-        continue;
-      }
-      if (typeof parsed !== "object" || parsed === null) continue;
-      const res = findReelsConnection(parsed as Record<string, unknown>);
-      if (!res) continue;
-      const matchingEdge = res.edges.find(
-        (e) => stripHighlightPrefix(e.node.id) === pk,
-      );
-      if (matchingEdge) {
-        const node = matchingEdge.node;
-        const media = node.items[node.items.length === 1 ? 0 : mediaIndex];
-        if (!media) continue;
-        const url =
-          media.video_versions?.[0]?.url ?? media.image_versions2?.candidates?.[0]?.url;
-        if (!url) {
-          reportFailure("highlight: cannot extract media URL");
-          return;
-        }
-        await downloadFromMetadata(
-          {
-            url,
-            isVideo: !!media.video_versions?.[0]?.url,
-            takenAt: media.taken_at,
-          },
-          { id: node.id, username: node.user.username, itemCount: node.items.length },
-        );
+    for (const node of embeddedStoryReels()) {
+      if (String(node.id).replace(/^highlight:/, "") !== pk) continue;
+      const index = storyId ? node.items.findIndex(item => storyItemHasId(item, storyId))
+        : node.items.length === 1 ? 0 : mediaIndex;
+      const media = node.items[index];
+      if (!media) continue;
+      const url = storyItemUrl(media);
+      if (!url) {
+        if (storyId) continue;
+        reportFailure("highlight: cannot extract media URL");
         return;
       }
-      // Another script can contain the selected highlight.
+      mediaIndex = index;
+      await downloadFromMetadata(
+        {
+          url,
+          isVideo: !!media.video_versions?.[0]?.url,
+          takenAt: media.taken_at ?? 0,
+        },
+        { id: node.id, username: node.user.username, itemCount: node.items.length },
+      );
+      return;
+    }
+
+    if (storyId) {
+      const reel = await fetchStoryReel("highlights", `highlight:${pk}`);
+      mediaIndex = reel?.items.findIndex(item => storyItemHasId(item, storyId)) ?? -1;
+      const reelItem = reel?.items[mediaIndex];
+      const item = reelItem && storyItemUrl(reelItem) ? reelItem : await getStoryMediaInfo(storyId);
+      const url = item && storyItemUrl(item);
+      if (!item || !url) {
+        reportFailure("highlight: could not find the selected story");
+        return;
+      }
+      await downloadFromMetadata({ url, isVideo: !!item.video_versions?.length, takenAt: item.taken_at ?? 0 },
+        { id: `highlight:${pk}`, username: reel?.user.username ?? item.user?.username ?? "highlights",
+          itemCount: mediaIndex >= 0 && reel ? reel.items.length : 1 });
+      return;
     }
 
     // Tier C — DOM fallback. Restricted to the visible carousel slide so we

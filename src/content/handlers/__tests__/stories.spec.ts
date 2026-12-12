@@ -761,14 +761,19 @@ it("opens the full-size photo when the next story has a smaller video preview", 
   expect(openInNewTab).toHaveBeenCalledWith("https://cdn.example.com/photo.jpg");
 });
 
-it("uses the partially filled progress bar when every segment has a child", async () => {
+it.each([
+  { scales: [1, 0.4, 0], selected: "two" },
+  { scales: [1, 0, 0], selected: "two" },
+  { scales: [0, 0, 0], selected: "one" },
+  { scales: [1, 1, 1], selected: "three" },
+])("opens $selected when the progress bars show $scales", async ({ scales, selected }) => {
   setPathname("/stories/alice/");
   installSsrScript([{ id: "22", user: { username: "alice" }, items: ["one", "two", "three"].map(id =>
     ({ pk: id, video_versions: [{ url: `https://cdn.example.com/${id}.mp4` }] })) }]);
-  document.body.insertAdjacentHTML("beforeend", `<section><div>${[1, 0.4, 0].map(scale =>
+  document.body.insertAdjacentHTML("beforeend", `<section><div>${scales.map(scale =>
     `<div><div style="transform:scaleX(${scale})"></div></div>`).join("")}</div><a></a></section>`);
   await storyOnClicked(document.querySelector("a")!);
-  expect(openInNewTab).toHaveBeenCalledWith("https://cdn.example.com/two.mp4");
+  expect(openInNewTab).toHaveBeenCalledWith(`https://cdn.example.com/${selected}.mp4`);
 });
 
 it("resolves an explicit story ID from the account list before using a stale viewer URL", async () => {
@@ -780,4 +785,57 @@ it("resolves an explicit story ID from the account list before using a stale vie
   });
   await storyOnClicked(document.querySelector("a")!);
   expect(openInNewTab).toHaveBeenCalledWith(url);
+});
+
+it.each([-359, 359])("ignores a neighboring video with one visible pixel at x=%i", async (left) => {
+  setPathname("/stories/alice/");
+  document.body.innerHTML = `<section><a></a><video src="https://cdn.example.com/neighbor.mp4"></video>
+    <img src="https://cdn.example.com/selected.jpg"></section>`;
+  Object.defineProperty(document.querySelector("video"), "getBoundingClientRect", {
+    value: () => new DOMRect(left, 0, 360, 640),
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledExactlyOnceWith("https://cdn.example.com/selected.jpg");
+});
+
+it("uses the clicked story ID when a page response arrives during the account lookup", async () => {
+  setPathname("/stories/alice/123/");
+  document.body.innerHTML = '<section><a></a><video src="https://cdn.example.com/previous.mp4"></video></section>';
+  const url = "https://cdn.example.com/selected.mp4";
+  vi.mocked(fetchStoryReel).mockImplementationOnce(async () => {
+    cacheStoryResponse("/api/v1/feed/reels_media/", { reels_media: [{
+      id: "42", user: { username: "alice" }, items: [{ id: "123_42", video_versions: [{ url }] }],
+    }] });
+    return null;
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(openInNewTab).toHaveBeenCalledExactlyOnceWith(url);
+});
+
+it.each(["/stories/alice/123/", "/stories/alice/"])("retries the video when its HTTPS source arrives on %s", async (path) => {
+  setPathname(path);
+  __setRetryTimingsForTesting(2, 0);
+  document.body.innerHTML = '<section><a class="download-btn"></a><video src="blob:player"></video></section>';
+  const url = "https://cdn.example.com/selected.mp4";
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    document.querySelector("video")!.innerHTML = `<source src="${url}">`;
+    return new Response(null, { status: 404 });
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(downloadViaFlow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url }), false);
+});
+
+it("does not switch to the next story when an account viewer advances during a retry", async () => {
+  setPathname("/stories/alice/");
+  __setRetryTimingsForTesting(2, 0);
+  document.body.innerHTML = `<section><div id="steps"><div><div></div></div><div></div></div>
+    <a class="download-btn"></a><video></video></section>`;
+  vi.mocked(fetchStoryReel).mockImplementationOnce(async () => {
+    document.querySelector("#steps")!.innerHTML = "<div></div><div><div></div></div>";
+    document.querySelector("video")!.src = "https://cdn.example.com/next.mp4";
+    return null;
+  });
+  await storyOnClicked(document.querySelector("a")!);
+  expect(downloadViaFlow).not.toHaveBeenCalled();
+  expect(reportFailure).toHaveBeenCalledWith(expect.stringContaining("media not ready"));
 });

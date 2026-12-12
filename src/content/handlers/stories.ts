@@ -3,7 +3,10 @@ import { downloadViaFlow, reportFailure, reportLoading } from "../downloadBridge
 import { isBlobUrl, resolveBlobUrlToDataUrl } from "../extractors/blob";
 import { getStoryProgress } from "../extractors/dom";
 import { getMediaName } from "../extractors/filename";
-import { fetchStoryReel, getStoryMediaInfo, openInNewTab, storyItemUrl, type StoryReel } from "../extractors/fn";
+import {
+  embeddedStoryReels, fetchStoryReel, getStoryMediaInfo, openInNewTab,
+  storyItemHasId, storyItemUrl, storyReelsInJson, type StoryReel,
+} from "../extractors/fn";
 import { storageCache } from "../extractors/storage";
 
 // Allow time for the viewer or its intercepted story data to load.
@@ -30,40 +33,47 @@ export function __setTierATimingsForTesting(waitMs: number, pollMs: number): voi
 
 interface StoryView {
   url?: string;
+  blobUrl?: string;
   poster?: string;
   time?: string | null;
 }
 
 /** Read the media in the same viewer as the button. Ignore offscreen slides and avatars. */
 function readStoryView(button: HTMLElement): StoryView {
-  let root = button.closest("section") ?? button.parentElement;
+  const section = button.closest("section");
+  const bounds = section?.getBoundingClientRect();
+  const left = Math.max(0, bounds?.left ?? 0);
+  const top = Math.max(0, bounds?.top ?? 0);
+  const right = Math.min(window.innerWidth, bounds?.right ?? window.innerWidth);
+  const bottom = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight);
+  let root = section ?? button.parentElement;
   while (root && root !== document.body) {
-    const candidates = Array.from(root.querySelectorAll<HTMLVideoElement | HTMLImageElement>(
-      "video, img",
-    )).filter(el => {
+    let media: HTMLVideoElement | HTMLImageElement | undefined;
+    let largestArea = 0;
+    for (const el of root.querySelectorAll<HTMLVideoElement | HTMLImageElement>("video, img")) {
       const style = window.getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0" &&
-        !el.closest('[hidden], [aria-hidden="true"]') && r.width >= 100 && r.height >= 100 &&
-        r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
-    });
-    if (!candidates.length) {
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0" ||
+        el.closest('[hidden], [aria-hidden="true"]') || r.width < 100 || r.height < 100) continue;
+      const width = Math.max(0, Math.min(right, r.right) - Math.max(left, r.left));
+      const height = Math.max(0, Math.min(bottom, r.bottom) - Math.max(top, r.top));
+      const area = width * height;
+      if (area > largestArea || (area === largestArea && media instanceof HTMLImageElement && el instanceof HTMLVideoElement)) {
+        media = el;
+        largestArea = area;
+      }
+    }
+    if (!media) {
       if (root.tagName === "SECTION") break;
       root = root.parentElement;
       continue;
     }
-    candidates.sort((a, b) => {
-      const ar = a.getBoundingClientRect();
-      const br = b.getBoundingClientRect();
-      return br.width * br.height - ar.width * ar.height ||
-        Number(b instanceof HTMLVideoElement) - Number(a instanceof HTMLVideoElement);
-    });
-    const media = candidates[0];
     const time = root.querySelector("time")?.getAttribute("datetime");
     if (media instanceof HTMLVideoElement) {
       const sources = Array.from(media.querySelectorAll<HTMLSourceElement>("source[src]"), s => s.src);
       const urls = [media.currentSrc, media.src, ...sources];
-      return { url: urls.find(isMediaUrl) ?? urls.find(isBlobUrl), poster: media.poster, time };
+      const blobUrl = urls.find(isBlobUrl);
+      return { url: urls.find(isMediaUrl) ?? blobUrl, blobUrl, poster: media.poster, time };
     }
     return { url: media.currentSrc || media.srcset.split(/\s+/)[0] || media.src, time };
   }
@@ -80,8 +90,7 @@ function matchStory(
 ): number {
   if (String(reel?.id).startsWith("highlight:")) return -1;
   if (reel?.user?.username?.toLowerCase() !== username.toLowerCase() || !Array.isArray(reel.items)) return -1;
-  if (mediaId) return reel.items.findIndex(i =>
-    [i.pk, i.id].some(id => String(id).split("_")[0] === mediaId));
+  if (mediaId) return reel.items.findIndex(item => storyItemHasId(item, mediaId));
   const signal = view.poster || view.url;
   if (isMediaUrl(signal)) {
     const filename = new URL(signal).pathname.split("/").pop();
@@ -92,19 +101,6 @@ function matchStory(
   }
   if (steps && steps !== reel.items.length) return -1;
   return reel.items.length === 1 ? 0 : index;
-}
-
-function* storyReelsInJson(value: unknown): Generator<StoryReel> {
-  if (!value || typeof value !== "object") return;
-  for (const [key, child] of Object.entries(value)) {
-    if (key === "xdt_api__v1__feed__reels_media" && Array.isArray(child?.reels_media)) {
-      yield* child.reels_media;
-    } else if (key === "xdt_api__v1__feed__reels_media__connection" && Array.isArray(child?.edges)) {
-      for (const edge of child.edges) if (edge?.node) yield edge.node;
-    } else {
-      yield* storyReelsInJson(child);
-    }
-  }
 }
 
 /** Keep story data from the active tab available across viewer navigation. */
@@ -130,15 +126,7 @@ export function cacheStoryResponse(endpoint: string, body: unknown): void {
 
 function* pageStoryReels(): Generator<StoryReel> {
   yield* storageCache.storiesReelsMedia.values() as Iterable<StoryReel>;
-  for (const script of document.scripts) {
-    const json = script.textContent;
-    if (!json?.includes("xdt_api__v1__feed__reels_media")) continue;
-    try {
-      yield* storyReelsInJson(JSON.parse(json));
-    } catch {
-      // Some script elements contain JavaScript.
-    }
-  }
+  yield* embeddedStoryReels();
 }
 
 export async function storyOnClicked(target: HTMLAnchorElement, saveAs = false): Promise<void> {
@@ -173,16 +161,26 @@ export async function storyOnClicked(target: HTMLAnchorElement, saveAs = false):
     return true;
   }
 
+  async function usePageReel(): Promise<boolean> {
+    for (const reel of pageStoryReels()) {
+      if (await useReel(reel)) return true;
+    }
+    return false;
+  }
+
   try {
     for (let attempt = 0; attempt < (download ? retryAttempts : 1); attempt++) {
       if (attempt) {
         await new Promise(r => setTimeout(r, retryDelayMs));
         if (path !== window.location.pathname) break;
-        if (!view.url && !view.poster) view = readStoryView(target);
+        const current = readStoryView(target);
+        const progress = getStoryProgress(target);
+        const samePlayer = (view.blobUrl && view.blobUrl === current.blobUrl) ||
+          (view.poster && view.poster === current.poster);
+        const sameStory = index >= 0 ? progress.index === index && progress.count === count : mediaId || samePlayer;
+        if (sameStory) view = current;
       }
-      for (const reel of pageStoryReels()) {
-        if (await useReel(reel)) return;
-      }
+      if (await usePageReel()) return;
       if (mediaId && !requested) {
         const item = await getStoryMediaInfo(mediaId);
         const url = item && storyItemUrl(item);
@@ -195,6 +193,7 @@ export async function storyOnClicked(target: HTMLAnchorElement, saveAs = false):
         requested = true;
         const reel = await fetchStoryReel(username, storageCache.storiesUserIds.get(username));
         if (reel && await useReel(reel)) return;
+        if (mediaId && await usePageReel()) return;
       }
       if (isMediaUrl(view.url)) {
         await save(view.url, getMediaName(view.url), view.time ? dayjs(view.time) : undefined);

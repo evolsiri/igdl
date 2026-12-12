@@ -414,3 +414,27 @@ it("opens the highlight item named in the URL even when the progress row still s
   await highlightsOnClicked(button);
   expect(openInNewTab).toHaveBeenCalledWith(url);
 });
+
+it.each([
+  ["view-btn", "connection"], ["download-btn", "connection"], ["view-btn", "reels_media"],
+])("uses the exact highlight item for %s from a %s response in the page", async (action, shape) => {
+  setPathname("/stories/highlights/2222/333/");
+  const button = buildHighlightsModal({ dotCount: 2, activeDotIndex: 0 });
+  button.className = action;
+  const url = "https://cdn.example.com/selected.mp4";
+  const script = document.createElement("script");
+  script.type = "application/json";
+  const node = { id: "highlight:2222", user: { username: "alice" }, items: [
+    { pk: "111", video_versions: [{ url: "https://cdn.example.com/previous.mp4" }] },
+    { id: "333_42", video_versions: [{ url }] },
+  ] };
+  script.textContent = JSON.stringify({ data: shape === "connection"
+    ? { xdt_api__v1__feed__reels_media__connection: { edges: [{ node }] } }
+    : { xdt_api__v1__feed__reels_media: { reels_media: [node] } } });
+  document.body.appendChild(script);
+  await highlightsOnClicked(button);
+  if (action === "view-btn") expect(openInNewTab).toHaveBeenCalledExactlyOnceWith(url);
+  else expect(downloadViaFlow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    url, id: "highlight:2222", username: "alice", index: 2,
+  }), false);
+});
